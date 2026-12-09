@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../core/routes/app_routes.dart';
+import '../../core/services/staff_logout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/rider_state.dart';
 import '../../widgets/profile_photo.dart';
@@ -72,15 +72,12 @@ class RiderProfileScreen extends StatelessWidget {
               child: Icon(i, size: 18, color: color ?? AppColors.amberDark)),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(t,
-                      style: TextStyle(
-                          fontWeight: FontWeight.w800, color: color)),
-                  if (sub != null)
-                    Text(sub, style: const TextStyle(fontSize: 12)),
-                ]),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(t,
+                  style: TextStyle(fontWeight: FontWeight.w800, color: color)),
+              if (sub != null) Text(sub, style: const TextStyle(fontSize: 12)),
+            ]),
           ),
           trailing ?? const Icon(Icons.chevron_right, size: 20),
         ]),
@@ -96,7 +93,8 @@ class RiderProfileScreen extends StatelessWidget {
         final s = RiderState.instance;
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Profil Saya',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
             const SizedBox(height: 12),
@@ -122,7 +120,11 @@ class RiderProfileScreen extends StatelessWidget {
             RiderCard(
               child: Row(children: [
                 for (final e in [
-                  (s.points.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]}.'), 'Poin Bulanan'),
+                  (
+                    s.points.toString().replaceAllMapped(
+                        RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]}.'),
+                    'Poin Bulanan'
+                  ),
                   ('24', 'Penjualan'),
                   ('6', 'Kuy Bareng!'),
                 ])
@@ -143,8 +145,8 @@ class RiderProfileScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('250 poin lagi ke Target bulanan',
-                        style:
-                            TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 6),
                     ClipRRect(
                         borderRadius: BorderRadius.circular(6),
@@ -167,8 +169,11 @@ class RiderProfileScreen extends StatelessWidget {
               child: Column(children: [
                 _row(Icons.person_outline, 'Ubah Profil',
                     'Nama, nomor HP, kata sandi', () => _edit(context)),
-                _row(Icons.notifications_none, 'Notifikasi Pesanan',
-                    'Status antar & Kuy Bareng!', () => s.toggleNotif(!s.notifOn),
+                _row(
+                    Icons.notifications_none,
+                    'Notifikasi Pesanan',
+                    'Status antar & Kuy Bareng!',
+                    () => s.toggleNotif(!s.notifOn),
                     trailing: Switch(
                         value: s.notifOn,
                         activeThumbColor: Colors.white,
@@ -189,9 +194,10 @@ class RiderProfileScreen extends StatelessWidget {
                 _row(Icons.chat_bubble_outline, 'Bantuan', null,
                     () => showHelpSheet(context)),
                 _row(Icons.logout, 'Keluar', null, () {
-                  riderTab.value = 0;
-                  Navigator.of(context).pushNamedAndRemoveUntil(
-                      AppRoutes.login, (r) => false);
+                  StaffLogout.run(
+                    context,
+                    resetTab: () => riderTab.value = 0,
+                  );
                 }, color: AppColors.danger, trailing: const SizedBox.shrink()),
               ]),
             ),

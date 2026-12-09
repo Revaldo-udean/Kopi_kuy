@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/routes/app_routes.dart';
+import 'core/routes/startup_auth_gate.dart';
 import 'core/theme/app_theme.dart';
 
 void main() {
@@ -17,7 +18,10 @@ class KopiKuyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       initialRoute: AppRoutes.splash,
-      routes: AppRoutes.pages,
+      routes: {
+        ...AppRoutes.pages,
+        AppRoutes.splash: (_) => const StartupAuthGate(),
+      },
     );
   }
 }
