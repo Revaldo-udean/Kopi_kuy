@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../core/services/api_client.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/auth_coordinator.dart';
+import '../../core/services/session_storage.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../checker/checker_widgets.dart' show checkerTab;
-import '../master/master_widgets.dart' show masterTab;
 import '../rider/rider_widgets.dart' show riderTab;
 import '../../widgets/back_arrow.dart';
 import '../../widgets/google_logo.dart';
@@ -21,6 +24,13 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  final _api = ApiClient();
+  late final AuthCoordinator _auth = AuthCoordinator(
+    auth: AuthService(_api),
+    storage: SessionStorage(),
+  );
+  bool _loginLoading = false;
+
   bool _hidePassword = true;
   bool _isCustomer = true;
   bool _argRead = false;
@@ -43,85 +53,67 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _id.dispose();
     _password.dispose();
+    _api.close();
     super.dispose();
   }
 
-  void _login() {
+  Future<void> _login() async {
+    if (_loginLoading) return;
+
     if (_id.text.trim().isEmpty || _password.text.isEmpty) {
-      snack(context, 'Isi email/nomor HP dan kata sandi dulu');
+      snack(context, 'Isi email dan kata sandi dulu');
       return;
     }
-    _enter();
-  }
 
-  /// Masuk sesuai peran yang dipilih: Customer ke Beranda, Petugas ke Beranda Rider.
-  void _enter() {
     if (_isCustomer) {
+      // Customer authentication is not integrated yet.
       mainTab.value = 0;
       Navigator.pushReplacementNamed(context, AppRoutes.home);
-    } else {
-      // Petugas: "dimas"/"master" masuk sebagai Master, "andi"/"checker" sebagai Checker, selain itu Rider.
-      final id = _id.text.trim().toLowerCase();
-      if (id.contains('dimas') || id.contains('master') || id.contains('owner')) {
-        masterTab.value = 0;
-        Navigator.pushReplacementNamed(context, AppRoutes.master);
-      } else if (id.contains('andi') || id.contains('checker')) {
-        checkerTab.value = 0;
-        Navigator.pushReplacementNamed(context, AppRoutes.checker);
-      } else {
-        riderTab.value = 0;
-        Navigator.pushReplacementNamed(context, AppRoutes.rider);
+      return;
+    }
+
+    setState(() => _loginLoading = true);
+
+    try {
+      final destination = await _auth.login(
+        email: _id.text.trim(),
+        password: _password.text,
+      );
+
+      if (!mounted) return;
+
+      switch (destination) {
+        case StaffDestination.rider:
+          riderTab.value = 0;
+          Navigator.pushReplacementNamed(context, AppRoutes.rider);
+          break;
+        case StaffDestination.checker:
+          checkerTab.value = 0;
+          Navigator.pushReplacementNamed(context, AppRoutes.checker);
+          break;
+      }
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      snack(
+        context,
+        error.statusCode == 401
+            ? 'Email atau kata sandi salah'
+            : 'Login gagal. Silakan coba lagi.',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      snack(context, 'Tidak dapat masuk. Periksa koneksi atau akun.');
+    } finally {
+      if (mounted) {
+        setState(() => _loginLoading = false);
       }
     }
   }
 
-  /// Masuk dengan SSO yang diberikan pemilik (demo: pilih akun petugas).
   void _ssoSheet() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Masuk dengan SSO',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            const Text('Akun petugas dibuat oleh pemilik Kopi Kuy.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
-            const SizedBox(height: 12),
-            ListTile(
-              leading: const Icon(Icons.pedal_bike),
-              title: const Text('Rider · Bang Dayat (503)'),
-              onTap: () {
-                Navigator.pop(ctx);
-                riderTab.value = 0;
-                Navigator.pushReplacementNamed(context, AppRoutes.rider);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.admin_panel_settings_outlined),
-              title: const Text('Master · Pak Dimas (Pemilik)'),
-              onTap: () {
-                Navigator.pop(ctx);
-                masterTab.value = 0;
-                Navigator.pushReplacementNamed(context, AppRoutes.master);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.fact_check_outlined),
-              title: const Text('Checker · Andi (Gudang)'),
-              onTap: () {
-                Navigator.pop(ctx);
-                checkerTab.value = 0;
-                Navigator.pushReplacementNamed(context, AppRoutes.checker);
-              },
-            ),
-          ]),
-        ),
-      ),
+    snack(
+      context,
+      'Login demo petugas dinonaktifkan. Gunakan akun staf resmi.',
     );
   }
 
@@ -231,7 +223,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         width: double.infinity,
                         height: 48,
                         child: ElevatedButton(
-                          onPressed: _login,
+                          onPressed: _loginLoading ? null : _login,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.black,
                             foregroundColor: AppColors.white,
@@ -240,7 +232,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             textStyle: jakarta.copyWith(
                                 fontSize: 18, fontWeight: FontWeight.w600),
                           ),
-                          child: const Text('Masuk'),
+                          child: Text(_loginLoading ? 'Memproses...' : 'Masuk'),
                         ),
                       ),
                       const SizedBox(height: 18),
