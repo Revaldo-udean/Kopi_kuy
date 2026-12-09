@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../core/routes/app_routes.dart';
+import '../../core/services/staff_logout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/checker_state.dart';
 import '../../widgets/profile_photo.dart';
@@ -72,7 +72,8 @@ class CheckerProfileScreen extends StatelessWidget {
               child: Icon(i, size: 18, color: color ?? AppColors.amberDark)),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(t,
                   style: TextStyle(fontWeight: FontWeight.w800, color: color)),
               if (sub != null) Text(sub, style: const TextStyle(fontSize: 10)),
@@ -106,76 +107,93 @@ class CheckerProfileScreen extends StatelessWidget {
                   borderRadius:
                       BorderRadius.vertical(bottom: Radius.circular(36)),
                 ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Profil Saya',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 14),
-                  Row(children: [
-                    PhotoAvatar(
-                      bytes: s.photo,
-                      letter: s.name.isEmpty ? '?' : s.name[0].toUpperCase(),
-                      size: 60,
-                      color: const Color(0xFFD9B311),
-                      showEditBadge: true,
-                      onTap: () => changeProfilePhoto(context,
-                          current: s.photo, onChanged: s.setPhoto),
-                    ),
-                    const SizedBox(width: 14),
-                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(s.name,
-                          style: const TextStyle(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Profil Saya',
+                          style: TextStyle(
                               fontSize: 20, fontWeight: FontWeight.w800)),
-                      Text(s.phone, style: const TextStyle(fontSize: 12)),
+                      const SizedBox(height: 14),
+                      Row(children: [
+                        PhotoAvatar(
+                          bytes: s.photo,
+                          letter:
+                              s.name.isEmpty ? '?' : s.name[0].toUpperCase(),
+                          size: 60,
+                          color: const Color(0xFFD9B311),
+                          showEditBadge: true,
+                          onTap: () => changeProfilePhoto(context,
+                              current: s.photo, onChanged: s.setPhoto),
+                        ),
+                        const SizedBox(width: 14),
+                        Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(s.name,
+                                  style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800)),
+                              Text(s.phone,
+                                  style: const TextStyle(fontSize: 12)),
+                            ]),
+                      ]),
                     ]),
-                  ]),
-                ]),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('AKUN',
-                      style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.amberDark)),
-                  const SizedBox(height: 6),
-                  RiderCard(
-                    padding: 0,
-                    child: Column(children: [
-                      _row(Icons.person_outline, 'Ubah Profil',
-                          'Nama, nomor HP, kata sandi', () => _edit(context)),
-                      _row(Icons.notifications_none, 'Notifikasi Pesanan',
-                          'Status antar & Kuy Bareng!',
-                          () => s.update(() => s.notifOn = !s.notifOn),
-                          trailing: Switch(
-                              value: s.notifOn,
-                              activeThumbColor: Colors.white,
-                              activeTrackColor: AppColors.green,
-                              onChanged: (v) => s.update(() => s.notifOn = v))),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('AKUN',
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.amberDark)),
+                      const SizedBox(height: 6),
+                      RiderCard(
+                        padding: 0,
+                        child: Column(children: [
+                          _row(
+                              Icons.person_outline,
+                              'Ubah Profil',
+                              'Nama, nomor HP, kata sandi',
+                              () => _edit(context)),
+                          _row(
+                              Icons.notifications_none,
+                              'Notifikasi Pesanan',
+                              'Status antar & Kuy Bareng!',
+                              () => s.update(() => s.notifOn = !s.notifOn),
+                              trailing: Switch(
+                                  value: s.notifOn,
+                                  activeThumbColor: Colors.white,
+                                  activeTrackColor: AppColors.green,
+                                  onChanged: (v) =>
+                                      s.update(() => s.notifOn = v))),
+                        ]),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text('LAINNYA',
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.amberDark)),
+                      const SizedBox(height: 6),
+                      RiderCard(
+                        padding: 0,
+                        child: Column(children: [
+                          _row(Icons.chat_bubble_outline, 'Bantuan', null,
+                              () => showHelpSheet(context)),
+                          _row(Icons.logout, 'Keluar', null, () {
+                            StaffLogout.run(
+                              context,
+                              resetTab: () => checkerTab.value = 0,
+                            );
+                          },
+                              color: AppColors.danger,
+                              trailing: const SizedBox.shrink()),
+                        ]),
+                      ),
                     ]),
-                  ),
-                  const SizedBox(height: 20),
-                  const Text('LAINNYA',
-                      style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.amberDark)),
-                  const SizedBox(height: 6),
-                  RiderCard(
-                    padding: 0,
-                    child: Column(children: [
-                      _row(Icons.chat_bubble_outline, 'Bantuan', null,
-                          () => showHelpSheet(context)),
-                      _row(Icons.logout, 'Keluar', null, () {
-                        checkerTab.value = 0;
-                        Navigator.of(context).pushNamedAndRemoveUntil(
-                            AppRoutes.login, (r) => false);
-                      },
-                          color: AppColors.danger,
-                          trailing: const SizedBox.shrink()),
-                    ]),
-                  ),
-                ]),
               ),
             ]),
           ),

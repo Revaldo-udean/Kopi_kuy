@@ -1,0 +1,137 @@
+import 'package:flutter/material.dart';
+
+import '../services/api_client.dart';
+import '../services/auth_coordinator.dart';
+import '../services/auth_service.dart';
+import '../services/session_storage.dart';
+import '../../screens/onboarding/splash_screen.dart';
+import 'app_routes.dart';
+
+class StartupAuthGate extends StatefulWidget {
+  const StartupAuthGate({super.key});
+
+  @override
+  State<StartupAuthGate> createState() => _StartupAuthGateState();
+}
+
+class _StartupAuthGateState extends State<StartupAuthGate> {
+  final ApiClient _api = ApiClient();
+
+  late final AuthCoordinator _auth = AuthCoordinator(
+    auth: AuthService(_api),
+    storage: SessionStorage(),
+  );
+
+  bool _loading = true;
+  bool _showCustomerOnboarding = false;
+  bool _networkError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    setState(() {
+      _loading = true;
+      _networkError = false;
+    });
+
+    try {
+      final destination = await _auth.restore();
+
+      if (!mounted) return;
+
+      if (destination == null) {
+        setState(() {
+          _showCustomerOnboarding = true;
+          _loading = false;
+        });
+        return;
+      }
+
+      final route = switch (destination) {
+        StaffDestination.rider => AppRoutes.rider,
+        StaffDestination.checker => AppRoutes.checker,
+      };
+
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        route,
+        (route) => false,
+      );
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _loading = false;
+        _networkError = true;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _api.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_showCustomerOnboarding) {
+      return const SplashScreen();
+    }
+
+    if (_loading) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    if (_networkError) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.wifi_off_outlined, size: 48),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Tidak dapat memverifikasi sesi',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Periksa koneksi internet lalu coba lagi.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 24),
+                  ElevatedButton(
+                    onPressed: _restoreSession,
+                    child: const Text('Coba Lagi'),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _showCustomerOnboarding = true;
+                        _networkError = false;
+                      });
+                    },
+                    child: const Text('Lanjut sebagai Customer'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return const SizedBox.shrink();
+  }
+}

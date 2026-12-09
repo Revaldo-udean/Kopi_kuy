@@ -46,6 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     }
   }
+
   final _id = TextEditingController();
   final _password = TextEditingController();
 
@@ -181,7 +182,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         jakarta,
                         controller: _id,
                         icon: Icons.person_outline,
-                        hint: _isCustomer ? 'contoh@email.com atau +62 812…' : 'Pak Dimas',
+                        hint: _isCustomer
+                            ? 'contoh@email.com atau +62 812…'
+                            : 'Pak Dimas',
                       ),
                       const SizedBox(height: 18),
                       Row(
@@ -252,66 +255,68 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                       ),
                       if (_isCustomer) ...[
-                      const SizedBox(height: 18),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            snack(context, 'Mode demo: masuk dengan akun Google');
-                            _enter();
-                          },
-                          icon: const GoogleLogo(size: 22),
-                          label: const Text('Masuk dengan Google'),
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: AppColors.googleBg,
-                            foregroundColor: AppColors.navy,
-                            side:
-                                const BorderSide(color: AppColors.fieldBorder),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
-                            textStyle: jakarta.copyWith(fontSize: 17),
+                        const SizedBox(height: 18),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              snack(
+                                context,
+                                'Login Google belum tersedia.',
+                              );
+                            },
+                            icon: const GoogleLogo(size: 22),
+                            label: const Text('Masuk dengan Google'),
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: AppColors.googleBg,
+                              foregroundColor: AppColors.navy,
+                              side: const BorderSide(
+                                  color: AppColors.fieldBorder),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14)),
+                              textStyle: jakarta.copyWith(fontSize: 17),
+                            ),
                           ),
                         ),
-                      ),
                       ],
                     ],
                   ),
                 ),
                 const SizedBox(height: 22),
                 if (_isCustomer)
-                GestureDetector(
-                  onTap: () => Navigator.pushNamed(context, AppRoutes.signup),
-                  child: Text.rich(
-                    TextSpan(
-                      text: 'Belum punya akun? ',
-                      style: jakarta.copyWith(fontSize: 14),
-                      children: [
-                        TextSpan(
-                            text: 'Sign up',
-                            style: jakarta.copyWith(
-                                fontSize: 14, fontWeight: FontWeight.w800)),
-                      ],
+                  GestureDetector(
+                    onTap: () => Navigator.pushNamed(context, AppRoutes.signup),
+                    child: Text.rich(
+                      TextSpan(
+                        text: 'Belum punya akun? ',
+                        style: jakarta.copyWith(fontSize: 14),
+                        children: [
+                          TextSpan(
+                              text: 'Sign up',
+                              style: jakarta.copyWith(
+                                  fontSize: 14, fontWeight: FontWeight.w800)),
+                        ],
+                      ),
                     ),
-                  ),
-                )
+                  )
                 else
-                GestureDetector(
-                  onTap: _ssoSheet,
-                  child: Text.rich(
-                    TextSpan(
-                      text: 'Masuk dengan ',
-                      style: jakarta.copyWith(fontSize: 14),
-                      children: [
-                        TextSpan(
-                            text: 'SSO',
-                            style: jakarta.copyWith(
-                                fontSize: 14, fontWeight: FontWeight.w800)),
-                        const TextSpan(text: ' yang telah diberikan'),
-                      ],
+                  GestureDetector(
+                    onTap: _ssoSheet,
+                    child: Text.rich(
+                      TextSpan(
+                        text: 'Masuk dengan ',
+                        style: jakarta.copyWith(fontSize: 14),
+                        children: [
+                          TextSpan(
+                              text: 'SSO',
+                              style: jakarta.copyWith(
+                                  fontSize: 14, fontWeight: FontWeight.w800)),
+                          const TextSpan(text: ' yang telah diberikan'),
+                        ],
+                      ),
                     ),
                   ),
-                ),
                 const SizedBox(height: 24),
               ],
             ),
