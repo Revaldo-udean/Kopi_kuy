@@ -258,8 +258,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         height: 48,
                         child: OutlinedButton.icon(
                           onPressed: () {
-                            snack(context, 'Mode demo: masuk dengan akun Google');
-                            _enter();
+                            snack(context, 'Login Google belum tersedia.');
                           },
                           icon: const GoogleLogo(size: 22),
                           label: const Text('Masuk dengan Google'),

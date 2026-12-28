@@ -53,6 +53,7 @@ class RiderState extends ChangeNotifier {
   String name = 'Dayat';
   String phone = '+62 812 3456 7890';
   String cart = '503';
+  bool cartFromBackend = false;
   bool active = true; // Aktif / Istirahat
   bool notifOn = true;
   final int received = 15;

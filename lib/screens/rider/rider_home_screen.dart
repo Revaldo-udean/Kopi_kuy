@@ -1,3 +1,4 @@
+import '../../widgets/live_transfers.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -7,6 +8,8 @@ import 'damage_report_screen.dart';
 import 'kasir_screen.dart';
 import 'online_orders_screen.dart';
 import 'rider_widgets.dart';
+import 'rider_live_overview.dart';
+import '../../widgets/live_location_stock.dart';
 import 'stock_request_screen.dart';
 
 /// Beranda Rider: status Aktif/Istirahat, 4 menu utama, peringatan checker, penjualan.
@@ -16,7 +19,8 @@ class RiderHomeScreen extends StatelessWidget {
   void _open(BuildContext context, Widget page, {bool needActive = true}) {
     final s = RiderState.instance;
     if (needActive && !s.active) {
-      snack(context, 'Kamu sedang istirahat. Ketuk status di atas untuk beralih ke Aktif.');
+      snack(context,
+          'Kamu sedang istirahat. Ketuk status di atas untuk beralih ke Aktif.');
       return;
     }
     Navigator.push(context, MaterialPageRoute(builder: (_) => page));
@@ -32,11 +36,17 @@ class RiderHomeScreen extends StatelessWidget {
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
           child: Column(children: [
+            const RiderLiveOverview(),
+            const LiveTransfers(role: 'RIDER'),
+            const LiveLocationStock(role: 'RIDER'),
             GestureDetector(
               onTap: () {
                 s.setActive(!s.active);
-                snack(context,
-                    s.active ? 'Status: Aktif, siap berjualan' : 'Status: Istirahat');
+                snack(
+                    context,
+                    s.active
+                        ? 'Status: Aktif, siap berjualan'
+                        : 'Status: Istirahat');
               },
               child: Container(
                 width: double.infinity,
@@ -46,7 +56,8 @@ class RiderHomeScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14)),
                 child: Column(children: [
                   Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Text('Status berjualan : ${s.active ? 'Aktif' : 'Istirahat'}',
+                    Text(
+                        'Status berjualan : ${s.active ? 'Aktif' : 'Istirahat'}',
                         style: const TextStyle(
                             color: Colors.white,
                             fontSize: 18,
@@ -63,15 +74,19 @@ class RiderHomeScreen extends StatelessWidget {
                   ]),
                   Text(
                       'ketuk untuk beralih ke ${s.active ? 'Istirahat' : 'Aktif'}',
-                      style: const TextStyle(color: Colors.white, fontSize: 12)),
+                      style:
+                          const TextStyle(color: Colors.white, fontSize: 12)),
                 ]),
               ),
             ),
             const SizedBox(height: 12),
             Row(children: [
               Expanded(
-                  child: _tile(context, Icons.shopping_cart_outlined,
-                      'KASIR\nGEROBAK', s.active,
+                  child: _tile(
+                      context,
+                      Icons.shopping_cart_outlined,
+                      'KASIR\nGEROBAK',
+                      s.active,
                       () => _open(context, const KasirScreen()))),
               const SizedBox(width: 12),
               Expanded(
@@ -87,13 +102,19 @@ class RiderHomeScreen extends StatelessWidget {
             const SizedBox(height: 12),
             Row(children: [
               Expanded(
-                  child: _tile(context, Icons.inventory_2_outlined,
-                      'LAPOR BARANG\nRUSAK', s.active,
+                  child: _tile(
+                      context,
+                      Icons.inventory_2_outlined,
+                      'LAPOR BARANG\nRUSAK',
+                      s.active,
                       () => _open(context, const DamageReportScreen()))),
               const SizedBox(width: 12),
               Expanded(
-                  child: _tile(context, Icons.assignment_outlined,
-                      'PERMINTAAN\nSTOK', true,
+                  child: _tile(
+                      context,
+                      Icons.assignment_outlined,
+                      'PERMINTAAN\nSTOK',
+                      true,
                       () => _open(context, const StockRequestScreen(),
                           needActive: false),
                       highlight: !s.active)),
@@ -110,7 +131,8 @@ class RiderHomeScreen extends StatelessWidget {
                         child: Text('PERINGATAN DARI CHECKER!',
                             style: TextStyle(
                                 fontSize: 12, fontWeight: FontWeight.w800))),
-                    Icon(Icons.info_outline, size: 18, color: AppColors.coffeeDark),
+                    Icon(Icons.info_outline,
+                        size: 18, color: AppColors.coffeeDark),
                   ]),
                   const SizedBox(height: 6),
                   for (final n in s.notifications.take(3))
@@ -159,12 +181,11 @@ class RiderHomeScreen extends StatelessWidget {
 
   Widget _line(String a, String b) => Padding(
         padding: const EdgeInsets.only(top: 2),
-        child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(a, style: const TextStyle(fontSize: 12)),
-              Text(b, style: const TextStyle(fontSize: 12)),
-            ]),
+        child:
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(a, style: const TextStyle(fontSize: 12)),
+          Text(b, style: const TextStyle(fontSize: 12)),
+        ]),
       );
 
   Widget _tile(BuildContext context, IconData icon, String label, bool on,
@@ -183,9 +204,8 @@ class RiderHomeScreen extends StatelessWidget {
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Icon(icon,
               size: 30,
-              color: highlight
-                  ? AppColors.amber
-                  : (on ? riderDark : riderMuted)),
+              color:
+                  highlight ? AppColors.amber : (on ? riderDark : riderMuted)),
           const SizedBox(height: 6),
           Text(label,
               textAlign: TextAlign.center,
