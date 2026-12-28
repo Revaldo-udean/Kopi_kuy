@@ -46,6 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     }
   }
+
   final _id = TextEditingController();
   final _password = TextEditingController();
 
@@ -122,202 +123,249 @@ class _LoginScreenState extends State<LoginScreen> {
     final jakarta = GoogleFonts.plusJakartaSans();
     return Scaffold(
       backgroundColor: AppColors.loginBg,
-      body: Stack(children: [
-        SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              children: [
-                const SizedBox(height: 56),
-                // Kotak logo kuning kecil
-                Container(
-                  width: 58,
-                  height: 58,
-                  color: AppColors.yellow,
-                  alignment: Alignment.center,
-                  child: const FittedBox(child: KopiKuyLogo(size: 24)),
-                ),
-                const SizedBox(height: 22),
-                Text('Kopi Kuy',
+      body: Stack(
+        children: [
+          SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                children: [
+                  const SizedBox(height: 56),
+                  // Kotak logo kuning kecil
+                  Container(
+                    width: 58,
+                    height: 58,
+                    color: AppColors.yellow,
+                    alignment: Alignment.center,
+                    child: const FittedBox(child: KopiKuyLogo(size: 24)),
+                  ),
+                  const SizedBox(height: 22),
+                  Text(
+                    'Kopi Kuy',
                     style: jakarta.copyWith(
-                        fontSize: 24, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 6),
-                Text('Ngopi Jadi Lebih Mudah & Seru',
-                    style:
-                        jakarta.copyWith(fontSize: 14, color: AppColors.black)),
-                const SizedBox(height: 28),
-                // Kartu form
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.loginBg,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE5E7EB)),
-                    boxShadow: const [
-                      BoxShadow(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Ngopi Jadi Lebih Mudah & Seru',
+                    style: jakarta.copyWith(
+                      fontSize: 14,
+                      color: AppColors.black,
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  // Kartu form
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.loginBg,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE5E7EB)),
+                      boxShadow: const [
+                        BoxShadow(
                           color: Color(0x1A000000),
                           blurRadius: 10,
-                          offset: Offset(0, 4)),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _roleTabs(jakarta),
-                      const SizedBox(height: 22),
-                      Text('Masuk Akun',
+                          offset: Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _roleTabs(jakarta),
+                        const SizedBox(height: 22),
+                        Text(
+                          'Masuk Akun',
                           style: jakarta.copyWith(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.navy)),
-                      const SizedBox(height: 22),
-                      Text('Email atau Nomor HP',
-                          style: jakarta.copyWith(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: const Color(0xFF6B7280))),
-                      const SizedBox(height: 8),
-                      _field(
-                        jakarta,
-                        controller: _id,
-                        icon: Icons.person_outline,
-                        hint: _isCustomer ? 'contoh@email.com atau +62 812…' : 'Pak Dimas',
-                      ),
-                      const SizedBox(height: 18),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Kata Sandi',
-                              style: jakarta.copyWith(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  color: const Color(0xFF6B7280))),
-                          GestureDetector(
-                            onTap: () => showForgotPasswordSheet(context),
-                            child: Text('Lupa Kata Sandi?',
-                                style: jakarta.copyWith(
-                                    fontSize: 13, fontWeight: FontWeight.w600)),
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navy,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      _field(
-                        jakarta,
-                        controller: _password,
-                        icon: Icons.lock_outline,
-                        hint: '**********',
-                        obscure: _hidePassword,
-                        suffix: IconButton(
-                          icon: Icon(
-                            _hidePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
+                        ),
+                        const SizedBox(height: 22),
+                        Text(
+                          'Email atau Nomor HP',
+                          style: jakarta.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
                             color: const Color(0xFF6B7280),
                           ),
-                          onPressed: () =>
-                              setState(() => _hidePassword = !_hidePassword),
                         ),
-                      ),
-                      const SizedBox(height: 18),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: ElevatedButton(
-                          onPressed: _loginLoading ? null : _login,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.black,
-                            foregroundColor: AppColors.white,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
-                            textStyle: jakarta.copyWith(
-                                fontSize: 18, fontWeight: FontWeight.w600),
-                          ),
-                          child: Text(_loginLoading ? 'Memproses...' : 'Masuk'),
+                        const SizedBox(height: 8),
+                        _field(
+                          jakarta,
+                          controller: _id,
+                          icon: Icons.person_outline,
+                          hint: _isCustomer
+                              ? 'contoh@email.com atau +62 812…'
+                              : 'Pak Dimas',
                         ),
-                      ),
-                      const SizedBox(height: 18),
-                      Row(
-                        children: [
-                          const Expanded(
-                              child: Divider(color: AppColors.fieldBorder)),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Text('Atau masuk dengan',
+                        const SizedBox(height: 18),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Kata Sandi',
+                              style: jakarta.copyWith(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF6B7280),
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () => showForgotPasswordSheet(context),
+                              child: Text(
+                                'Lupa Kata Sandi?',
                                 style: jakarta.copyWith(
-                                    fontSize: 13,
-                                    color: const Color(0xFF6B7280))),
-                          ),
-                          const Expanded(
-                              child: Divider(color: AppColors.fieldBorder)),
-                        ],
-                      ),
-                      if (_isCustomer) ...[
-                      const SizedBox(height: 18),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            snack(context, 'Login Google belum tersedia.');
-                          },
-                          icon: const GoogleLogo(size: 22),
-                          label: const Text('Masuk dengan Google'),
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: AppColors.googleBg,
-                            foregroundColor: AppColors.navy,
-                            side:
-                                const BorderSide(color: AppColors.fieldBorder),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
-                            textStyle: jakarta.copyWith(fontSize: 17),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        _field(
+                          jakarta,
+                          controller: _password,
+                          icon: Icons.lock_outline,
+                          hint: '**********',
+                          obscure: _hidePassword,
+                          suffix: IconButton(
+                            icon: Icon(
+                              _hidePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              color: const Color(0xFF6B7280),
+                            ),
+                            onPressed: () =>
+                                setState(() => _hidePassword = !_hidePassword),
                           ),
                         ),
+                        const SizedBox(height: 18),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: ElevatedButton(
+                            onPressed: _loginLoading ? null : _login,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.black,
+                              foregroundColor: AppColors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              textStyle: jakarta.copyWith(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            child: Text(
+                              _loginLoading ? 'Memproses...' : 'Masuk',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Divider(color: AppColors.fieldBorder),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              child: Text(
+                                'Atau masuk dengan',
+                                style: jakarta.copyWith(
+                                  fontSize: 13,
+                                  color: const Color(0xFF6B7280),
+                                ),
+                              ),
+                            ),
+                            const Expanded(
+                              child: Divider(color: AppColors.fieldBorder),
+                            ),
+                          ],
+                        ),
+                        if (_isCustomer) ...[
+                          const SizedBox(height: 18),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: OutlinedButton.icon(
+                              onPressed: () {
+                                snack(context, 'Login Google belum tersedia.');
+                              },
+                              icon: const GoogleLogo(size: 22),
+                              label: const Text('Masuk dengan Google'),
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: AppColors.googleBg,
+                                foregroundColor: AppColors.navy,
+                                side: const BorderSide(
+                                  color: AppColors.fieldBorder,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                textStyle: jakarta.copyWith(fontSize: 17),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  if (_isCustomer)
+                    GestureDetector(
+                      onTap: () =>
+                          Navigator.pushNamed(context, AppRoutes.signup),
+                      child: Text.rich(
+                        TextSpan(
+                          text: 'Belum punya akun? ',
+                          style: jakarta.copyWith(fontSize: 14),
+                          children: [
+                            TextSpan(
+                              text: 'Sign up',
+                              style: jakarta.copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 22),
-                if (_isCustomer)
-                GestureDetector(
-                  onTap: () => Navigator.pushNamed(context, AppRoutes.signup),
-                  child: Text.rich(
-                    TextSpan(
-                      text: 'Belum punya akun? ',
-                      style: jakarta.copyWith(fontSize: 14),
-                      children: [
+                    )
+                  else
+                    GestureDetector(
+                      onTap: _ssoSheet,
+                      child: Text.rich(
                         TextSpan(
-                            text: 'Sign up',
-                            style: jakarta.copyWith(
-                                fontSize: 14, fontWeight: FontWeight.w800)),
-                      ],
+                          text: 'Masuk dengan ',
+                          style: jakarta.copyWith(fontSize: 14),
+                          children: [
+                            TextSpan(
+                              text: 'SSO',
+                              style: jakarta.copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const TextSpan(text: ' yang telah diberikan'),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                )
-                else
-                GestureDetector(
-                  onTap: _ssoSheet,
-                  child: Text.rich(
-                    TextSpan(
-                      text: 'Masuk dengan ',
-                      style: jakarta.copyWith(fontSize: 14),
-                      children: [
-                        TextSpan(
-                            text: 'SSO',
-                            style: jakarta.copyWith(
-                                fontSize: 14, fontWeight: FontWeight.w800)),
-                        const TextSpan(text: ' yang telah diberikan'),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-              ],
+                  const SizedBox(height: 24),
+                ],
+              ),
             ),
           ),
-        ),
-        const Positioned(top: 0, left: 0, child: BackArrow()),
-      ]),
+          const Positioned(top: 0, left: 0, child: BackArrow()),
+        ],
+      ),
     );
   }
 
@@ -336,9 +384,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   ? Border.all(color: AppColors.black, width: 1.2)
                   : null,
             ),
-            child: Text(label,
-                style:
-                    base.copyWith(fontSize: 14, fontWeight: FontWeight.w500)),
+            child: Text(
+              label,
+              style: base.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+            ),
           ),
         ),
       );
@@ -352,21 +401,29 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       child: Row(
         children: [
-          tab('Petugas', !_isCustomer,
-              () => setState(() => _isCustomer = false)),
-          tab('Customer', _isCustomer,
-              () => setState(() => _isCustomer = true)),
+          tab(
+            'Petugas',
+            !_isCustomer,
+            () => setState(() => _isCustomer = false),
+          ),
+          tab(
+            'Customer',
+            _isCustomer,
+            () => setState(() => _isCustomer = true),
+          ),
         ],
       ),
     );
   }
 
-  Widget _field(TextStyle base,
-      {required IconData icon,
-      required String hint,
-      bool obscure = false,
-      TextEditingController? controller,
-      Widget? suffix}) {
+  Widget _field(
+    TextStyle base, {
+    required IconData icon,
+    required String hint,
+    bool obscure = false,
+    TextEditingController? controller,
+    Widget? suffix,
+  }) {
     return TextField(
       controller: controller,
       obscureText: obscure,
