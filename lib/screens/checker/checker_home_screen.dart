@@ -1,20 +1,63 @@
-import '../../widgets/live_transfers.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/api_client.dart';
+import '../../core/services/session_storage.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/checker_state.dart';
 import '../../models/rider_state.dart';
 import '../../widgets/menu_photo.dart';
 import 'checker_widgets.dart';
-import 'checker_live_assignment.dart';
-import '../../widgets/live_location_stock.dart';
 import 'recap_screen.dart';
 import 'stock_input_screen.dart';
 import 'verifikasi_screens.dart';
 
 /// Beranda Checker: tugas hari ini, 4 menu, perlu perhatian, stok gudang.
-class CheckerHomeScreen extends StatelessWidget {
+class CheckerHomeScreen extends StatefulWidget {
   const CheckerHomeScreen({super.key});
+
+  @override
+  State<CheckerHomeScreen> createState() => _CheckerHomeScreenState();
+}
+
+class _CheckerHomeScreenState extends State<CheckerHomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _syncWarehouse();
+  }
+
+  Future<void> _syncWarehouse() async {
+    try {
+      final token = await SessionStorage().readValidToken();
+      if (token == null) return;
+      final api = ApiClient();
+      final whRes = await api.get('/inventory/warehouses', token: token);
+      final whList = whRes['data'];
+      if (whList is! List || whList.isEmpty) return;
+      final whId = whList.first['id'].toString();
+      final balRes = await api.get(
+        '/inventory/balances?warehouseId=$whId&limit=100',
+        token: token,
+      );
+      final rows = balRes['data'];
+      if (rows is! List) return;
+      final totals = <String, int>{};
+      for (final row in rows) {
+        if (row is! Map || row['bucket'] != 'AVAILABLE') continue;
+        final batch = row['batch'];
+        final product = batch is Map ? batch['product'] : null;
+        final name = product is Map ? product['name']?.toString() : null;
+        if (name == null || name.isEmpty) continue;
+        final oh = int.tryParse((row['quantityOnHand'] ?? '0').toString()) ?? 0;
+        final h = int.tryParse((row['quantityHeld'] ?? '0').toString()) ?? 0;
+        totals[name] = (totals[name] ?? 0) + (oh > h ? oh - h : 0);
+      }
+      if (totals.isEmpty || !mounted) return;
+      CheckerState.instance.update(() {
+        totals.forEach((k, v) => CheckerState.instance.warehouse[k] = v);
+      });
+    } catch (_) {}
+  }
 
   void _go(int section) {
     verifSection.value = section;
@@ -35,9 +78,6 @@ class CheckerHomeScreen extends StatelessWidget {
           CheckerPanel(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const CheckerLiveAssignment(),
-              const LiveTransfers(role: 'CHECKER'),
-              const LiveLocationStock(role: 'CHECKER'),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
@@ -123,7 +163,8 @@ class CheckerHomeScreen extends StatelessWidget {
                   onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                          builder: (_) => const StockInputScreen())),
+                          builder: (_) => const StockInputScreen()))
+                      .then((_) => _syncWarehouse()),
                   child: Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 7),

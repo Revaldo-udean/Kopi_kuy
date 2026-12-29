@@ -1,4 +1,3 @@
-import '../../widgets/live_transfers.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -8,8 +7,6 @@ import 'damage_report_screen.dart';
 import 'kasir_screen.dart';
 import 'online_orders_screen.dart';
 import 'rider_widgets.dart';
-import 'rider_live_overview.dart';
-import '../../widgets/live_location_stock.dart';
 import 'stock_request_screen.dart';
 
 /// Beranda Rider: status Aktif/Istirahat, 4 menu utama, peringatan checker, penjualan.
@@ -36,9 +33,6 @@ class RiderHomeScreen extends StatelessWidget {
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
           child: Column(children: [
-            const RiderLiveOverview(),
-            const LiveTransfers(role: 'RIDER'),
-            const LiveLocationStock(role: 'RIDER'),
             GestureDetector(
               onTap: () {
                 s.setActive(!s.active);

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/services/api_client.dart';
 import '../core/services/session_storage.dart';
 
-/// Read-only transfers scoped by backend active assignments.
+/// Transfers list with role-scoped lifecycle actions.
 class LiveTransfers extends StatefulWidget {
   const LiveTransfers({super.key, required this.role});
 
@@ -17,8 +17,12 @@ class _LiveTransfersState extends State<LiveTransfers> {
   final ApiClient _api = ApiClient();
 
   bool _loading = true;
+  String? _busyTransferId;
   String? _error;
   List<Map<String, dynamic>> _transfers = [];
+
+  bool get _isChecker => widget.role.toUpperCase() == 'CHECKER';
+  bool get _isRider => widget.role.toUpperCase() == 'RIDER';
 
   @override
   void initState() {
@@ -73,6 +77,80 @@ class _LiveTransfersState extends State<LiveTransfers> {
     }
   }
 
+  String _opKey(String action, String id) {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final shortId = id.length > 8 ? id.substring(0, 8) : id;
+    return 'flutter-$action-$shortId-$ts';
+  }
+
+  int _defaultItemQty(Map<dynamic, dynamic> item) {
+    final raw = item['verifiedQuantity'] ??
+        item['receivedQuantity'] ??
+        item['dispatchedQuantity'] ??
+        item['preparedQuantity'] ??
+        item['requestedQuantity'] ??
+        item['quantity'] ??
+        0;
+    if (raw is int) return raw;
+    return int.tryParse(raw.toString()) ?? 0;
+  }
+
+  Future<void> _runAction({
+    required String transferId,
+    required String label,
+    required String path,
+    required Map<String, dynamic> body,
+  }) async {
+    setState(() {
+      _busyTransferId = transferId;
+      _error = null;
+    });
+
+    try {
+      final token = await SessionStorage().readValidToken();
+      if (token == null) {
+        throw StateError('Sesi staf tidak tersedia');
+      }
+
+      await _api.post(path, body: body, token: token);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$label berhasil')),
+      );
+      await _refresh();
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is ApiException
+          ? 'API ${error.statusCode}: ${error.message}'
+          : 'Gagal $label: $error';
+      setState(() {
+        _error = message;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyTransferId = null;
+        });
+      }
+    }
+  }
+
+  List<Map<String, dynamic>> _buildQuantityItems(List<dynamic> rawItems) {
+    return rawItems.whereType().map((item) {
+      return {
+        'itemId': item['id'].toString(),
+        'quantity': _defaultItemQty(item),
+      };
+    }).toList();
+  }
+
   String _name(dynamic value) {
     if (value is Map && value['code'] != null) {
       return value['code'].toString();
@@ -87,10 +165,106 @@ class _LiveTransfersState extends State<LiveTransfers> {
     if (batch is Map) {
       final product = batch['product'];
       if (product is Map) {
-        return (product['name'] ?? product['sku'] ?? 'Produk').toString();
+        final name = (product['name'] ?? product['sku'] ?? 'Produk').toString();
+        final qty = _defaultItemQty(item);
+        return qty > 0 ? '$name ($qty)' : name;
       }
     }
     return 'Produk';
+  }
+
+  Widget? _actionButton(Map<String, dynamic> transfer, List<dynamic> items) {
+    final id = (transfer['id'] ?? '').toString();
+    if (id.isEmpty) return null;
+
+    final status = (transfer['status'] ?? '').toString().toUpperCase();
+    final isBusy = _busyTransferId == id;
+
+    if (_isChecker && status == 'PREPARED') {
+      return ElevatedButton.icon(
+        onPressed: _busyTransferId != null
+            ? null
+            : () => _runAction(
+                  transferId: id,
+                  label: 'Dispatch transfer',
+                  path: '/inventory/transfers/$id/dispatch',
+                  body: {'operationKey': _opKey('dispatch', id)},
+                ),
+        icon: isBusy
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.local_shipping, size: 16),
+        label: const Text('Dispatch'),
+      );
+    }
+
+    if (_isRider && (status == 'IN_TRANSIT' || status == 'DISPATCHED')) {
+      return ElevatedButton.icon(
+        onPressed: _busyTransferId != null
+            ? null
+            : () => _runAction(
+                  transferId: id,
+                  label: 'Receive transfer',
+                  path: '/inventory/transfers/$id/receive',
+                  body: {'items': _buildQuantityItems(items)},
+                ),
+        icon: isBusy
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.inventory_2, size: 16),
+        label: const Text('Receive'),
+      );
+    }
+
+    if (_isChecker && status == 'RECEIVED') {
+      return ElevatedButton.icon(
+        onPressed: _busyTransferId != null
+            ? null
+            : () => _runAction(
+                  transferId: id,
+                  label: 'Verify transfer',
+                  path: '/inventory/transfers/$id/verify',
+                  body: {'items': _buildQuantityItems(items)},
+                ),
+        icon: isBusy
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.verified, size: 16),
+        label: const Text('Verify'),
+      );
+    }
+
+    if (_isChecker && status == 'VERIFIED') {
+      return ElevatedButton.icon(
+        onPressed: _busyTransferId != null
+            ? null
+            : () => _runAction(
+                  transferId: id,
+                  label: 'Settle transfer',
+                  path: '/inventory/transfers/$id/settle',
+                  body: {'operationKey': _opKey('settle', id)},
+                ),
+        icon: isBusy
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.check_circle, size: 16),
+        label: const Text('Settle'),
+      );
+    }
+
+    return null;
   }
 
   Widget _transferCard(Map<String, dynamic> transfer) {
@@ -102,6 +276,7 @@ class _LiveTransfersState extends State<LiveTransfers> {
 
     final rawItems = transfer['items'];
     final items = rawItems is List ? rawItems : [];
+    final action = _actionButton(transfer, items);
 
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -126,6 +301,10 @@ class _LiveTransfersState extends State<LiveTransfers> {
             Text('$warehouse → $pushcart'),
             const SizedBox(height: 6),
             for (final item in items) Text('• ${_productName(item)}'),
+            if (action != null) ...[
+              const SizedBox(height: 10),
+              action,
+            ],
           ],
         ),
       ),
@@ -190,7 +369,7 @@ class _LiveTransfersState extends State<LiveTransfers> {
               ],
               const SizedBox(height: 6),
               const Text(
-                'Read-only • Tidak mengubah saldo stok',
+                'Lifecycle aktif • Sesuai role Checker/Rider',
                 style: TextStyle(fontSize: 11),
               ),
             ],
