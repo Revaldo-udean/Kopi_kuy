@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/services/api_client.dart';
+import '../../core/services/session_storage.dart';
 import '../../models/checker_state.dart';
 import '../../models/rider_state.dart';
 import '../../widgets/sheets.dart';
@@ -251,13 +254,118 @@ class _StockBody extends StatefulWidget {
 
 class _StockBodyState extends State<_StockBody> {
   int _tab = 0;
+  bool _loading = true;
+  String? _error;
+  List<StockOrder> _orders = [];
+  Map<StockOrder, String> _reqIds = {};
+  Map<String, int> _warehouseStock = {};
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTomorrow();
+    _timer = Timer.periodic(
+      const Duration(seconds: 4),
+      (_) => _loadTomorrow(silent: true),
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String _fmtTime(String? iso) {
+    if (iso == null || iso.isEmpty) return '-';
+    try {
+      final dt = DateTime.parse(iso).toLocal();
+      final hh = dt.hour.toString().padLeft(2, '0');
+      final mm = dt.minute.toString().padLeft(2, '0');
+      return '$hh.$mm';
+    } catch (_) {
+      return '-';
+    }
+  }
+
+  Future<void> _loadTomorrow({bool silent = false}) async {
+    if (!silent && mounted) setState(() => _loading = true);
+    try {
+      final token = await SessionStorage().readValidToken();
+      if (token == null) throw StateError('Sesi Checker tidak tersedia');
+      final res = await ApiClient().get(
+        '/inventory/refill-requests?kind=TOMORROW',
+        token: token,
+      );
+      final rawWh = res['warehouseStock'];
+      final wh = <String, int>{};
+      if (rawWh is Map) {
+        rawWh.forEach((k, v) {
+          wh[k.toString()] = int.tryParse(v.toString()) ?? 0;
+        });
+      }
+      final data = res['data'];
+      if (data is! List) throw StateError('Respons stok besok tidak valid');
+      final orders = <StockOrder>[];
+      final ids = <StockOrder, String>{};
+      for (final row in data) {
+        if (row is! Map || row['kind'] != 'TOMORROW') continue;
+        final rawSt = (row['status'] ?? 'PENDING').toString();
+        final qtyMap = <String, int>{};
+        final rawItems = row['items'];
+        if (rawItems is List) {
+          for (final e in rawItems) {
+            if (e is Map) {
+              final name = (e['productName'] ?? '').toString();
+              final q = int.tryParse((e['quantity'] ?? '0').toString()) ?? 0;
+              if (name.isNotEmpty && q > 0) qtyMap[name] = q;
+            }
+          }
+        }
+        final uiStatus = rawSt == 'PENDING'
+            ? 'menunggu'
+            : rawSt == 'REJECTED'
+                ? 'ditolak'
+                : 'disetujui';
+        final hasShort = qtyMap.entries.any(
+          (e) => e.value > (wh[e.key] ?? 0),
+        );
+        final order = StockOrder(
+          cart: (row['pushcartCode'] ?? 'CART').toString(),
+          rider: (row['riderName'] ?? 'Rider').toString(),
+          time: _fmtTime(row['createdAt']?.toString()),
+          qty: qtyMap,
+          tag: hasShort ? 'Stok kurang' : 'Baru',
+          status: uiStatus,
+          note: (row['note'] ?? '').toString(),
+        );
+        orders.add(order);
+        ids[order] = row['id'].toString();
+      }
+      if (!mounted) return;
+      setState(() {
+        _orders = orders;
+        _reqIds = ids;
+        _warehouseStock = wh;
+        _error = null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = CheckerState.instance;
-    final waiting = s.stockOrders.where((o) => o.status == 'menunggu').toList();
-    final done = s.stockOrders.where((o) => o.status == 'disetujui').toList();
-    final all = s.stockOrders.where((o) => o.status != 'ditolak');
+    final waiting = _orders.where((o) => o.status == 'menunggu').toList();
+    final done = _orders.where((o) => o.status == 'disetujui').toList();
+    final all = _orders.where((o) => o.status != 'ditolak');
     final total = all.fold(0, (a, o) => a + o.total);
     final list = _tab == 0 ? waiting : done;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -275,23 +383,40 @@ class _StockBodyState extends State<_StockBody> {
                 color: AppColors.amberDark)),
       ]),
       const SizedBox(height: 8),
-      if (list.isEmpty)
+      if (_loading)
+        const CCard(child: Text('Memuat pesanan stok besok...'))
+      else if (_error != null)
+        CCard(
+          onTap: _loadTomorrow,
+          child: Text('Gagal memuat: $_error (ketuk untuk coba lagi)',
+              style: const TextStyle(color: checkerRed, fontSize: 12)),
+        )
+      else if (list.isEmpty)
         const CCard(child: Text('Belum ada pengajuan di sini.')),
       for (final o in list)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: CCard(
             onTap: () async {
-              await Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => StockDetailScreen(order: o)));
-              if (mounted) setState(() {});
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => StockDetailScreen(
+                    order: o,
+                    requestId: _reqIds[o],
+                    warehouseStock:
+                        _warehouseStock.isEmpty ? null : _warehouseStock,
+                  ),
+                ),
+              );
+              await _loadTomorrow(silent: true);
             },
             child: Row(children: [
               CartBadge(o.cart),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Bang ${o.rider}',
+                  Text(o.rider,
                       style: const TextStyle(
                           fontSize: 14, fontWeight: FontWeight.w800)),
                   Text(
@@ -371,8 +496,15 @@ class _StockBodyState extends State<_StockBody> {
 }
 
 class StockDetailScreen extends StatefulWidget {
-  const StockDetailScreen({super.key, required this.order});
+  const StockDetailScreen({
+    super.key,
+    required this.order,
+    this.requestId,
+    this.warehouseStock,
+  });
   final StockOrder order;
+  final String? requestId;
+  final Map<String, int>? warehouseStock;
 
   @override
   State<StockDetailScreen> createState() => _StockDetailScreenState();
@@ -380,16 +512,21 @@ class StockDetailScreen extends StatefulWidget {
 
 class _StockDetailScreenState extends State<StockDetailScreen> {
   late final Map<String, int> _requested = Map.of(widget.order.qty);
+  Map<String, int> get _warehouse =>
+      widget.warehouseStock ?? CheckerState.instance.warehouse;
+
   late final Map<String, int> _qty = {
     for (final e in widget.order.qty.entries)
-      e.key: e.value.clamp(0, CheckerState.instance.warehouse[e.key] ?? 0)
+      e.key: widget.order.status == 'menunggu'
+          ? e.value.clamp(0, _warehouse[e.key] ?? 0)
+          : e.value
   };
   late final TextEditingController _note =
       TextEditingController(text: widget.order.note);
 
   int get _total => _qty.entries.fold(0, (a, e) => a + e.value * priceOf(e.key));
   int get _shortage => _requested.entries.fold(0, (a, e) {
-        final g = CheckerState.instance.warehouse[e.key] ?? 0;
+        final g = _warehouse[e.key] ?? 0;
         return a + (e.value > g ? e.value - g : 0);
       });
 
@@ -398,10 +535,10 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
     super.initState();
     if (_note.text.isEmpty) {
       final short = _requested.entries.where(
-          (e) => e.value > (CheckerState.instance.warehouse[e.key] ?? 0));
+          (e) => e.value > (_warehouse[e.key] ?? 0));
       _note.text = short
           .map((e) =>
-              '${e.key} hanya ${CheckerState.instance.warehouse[e.key]}, stok gudang habis')
+              '${e.key} hanya ${_warehouse[e.key]}, stok gudang habis')
           .join('; ');
     }
   }
@@ -416,6 +553,24 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
     final r = await _askReason(context, 'Tolak pesanan?',
         ['Stok gudang kurang', 'Jumlah tidak wajar', 'Lainnya']);
     if (r == null || !mounted) return;
+    if (widget.requestId != null) {
+      try {
+        final token = await SessionStorage().readValidToken();
+        if (token == null) throw StateError('Sesi Checker tidak tersedia');
+        await ApiClient().post(
+          '/inventory/refill-requests/${widget.requestId}/reject',
+          body: {'reason': r},
+          token: token,
+        );
+        if (!mounted) return;
+        snack(context, 'Pesanan ditolak, rider diberi peringatan');
+        Navigator.pop(context);
+      } catch (e) {
+        if (!mounted) return;
+        snack(context, 'Gagal tolak pesanan: $e');
+      }
+      return;
+    }
     CheckerState.instance.rejectStock(widget.order, r);
     snack(context, 'Pesanan ditolak, rider diberi peringatan');
     Navigator.pop(context);
@@ -423,6 +578,42 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
 
   Future<void> _approve() async {
     final o = widget.order;
+    final selected = {
+      for (final e in _qty.entries)
+        if (e.value > 0) e.key: e.value
+    };
+    if (selected.isEmpty) {
+      snack(context, 'Minimal 1 menu harus lebih dari 0');
+      return;
+    }
+    if (widget.requestId != null) {
+      try {
+        final token = await SessionStorage().readValidToken();
+        if (token == null) throw StateError('Sesi Checker tidak tersedia');
+        final items = [
+          for (final e in selected.entries)
+            {'productName': e.key, 'quantity': e.value}
+        ];
+        final res = await ApiClient().post(
+          '/inventory/refill-requests/${widget.requestId}/approve',
+          body: {'items': items, 'note': _note.text.trim()},
+          token: token,
+        );
+        final data = res['data'];
+        final refCode = (data is Map ? data['referenceCode'] : null) ?? '';
+        if (!mounted) return;
+        await checkerSuccess(
+          context,
+          'Pesanan disetujui',
+          'Transfer $refCode disiapkan (PREPARED) di database.',
+        );
+        if (mounted) Navigator.pop(context);
+      } catch (e) {
+        if (!mounted) return;
+        snack(context, 'Gagal setujui pesanan: $e');
+      }
+      return;
+    }
     o.qty = Map.of(_qty);
     o.note = _note.text.trim();
     CheckerState.instance.approveStock(o);
@@ -434,13 +625,13 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final o = widget.order;
-    final g = CheckerState.instance.warehouse;
+    final g = _warehouse;
     final editable = o.status == 'menunggu';
     final reqCups = _requested.values.fold(0, (a, b) => a + b);
     final appCups = _qty.values.fold(0, (a, b) => a + b);
     return CheckerPage(
       title: 'Cek Pesanan ${o.cart}',
-      subtitle: 'Bang ${o.rider} · dikirim ${o.time} · untuk Selasa',
+      subtitle: '${o.rider} · dikirim ${o.time} · untuk Selasa',
       bottom: Column(mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
           const Expanded(
@@ -533,14 +724,160 @@ class _RefillBody extends StatefulWidget {
   State<_RefillBody> createState() => _RefillBodyState();
 }
 
+class _LiveRefillItem {
+  _LiveRefillItem({
+    required this.id,
+    required this.rawStatus,
+    required this.timeLabel,
+    required this.req,
+    this.referenceCode,
+    this.rejectReason,
+  });
+  final String id;
+  final String rawStatus;
+  final String timeLabel;
+  final RefillReq req;
+  final String? referenceCode;
+  final String? rejectReason;
+}
+
 class _RefillBodyState extends State<_RefillBody> {
   int _tab = 0;
+  bool _loading = true;
+  String? _error;
+  String? _busyId;
+  List<_LiveRefillItem> _items = [];
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) => _load(silent: true));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String _fmtTime(String? iso) {
+    if (iso == null || iso.isEmpty) return '-';
+    try {
+      final dt = DateTime.parse(iso).toLocal();
+      final hh = dt.hour.toString().padLeft(2, '0');
+      final mm = dt.minute.toString().padLeft(2, '0');
+      return '$hh.$mm';
+    } catch (_) {
+      return '-';
+    }
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent && mounted) setState(() => _loading = true);
+    try {
+      final token = await SessionStorage().readValidToken();
+      if (token == null) throw StateError('Sesi Checker tidak tersedia');
+      final res = await ApiClient().get('/inventory/refill-requests', token: token);
+      final data = res['data'];
+      if (data is! List) throw StateError('Respons refill tidak valid');
+      final parsed = <_LiveRefillItem>[];
+      for (final row in data) {
+        if (row is! Map || row['kind'] != 'REFILL') continue;
+        final rawSt = (row['status'] ?? 'PENDING').toString();
+        final qtyMap = <String, int>{};
+        final rawItems = row['items'];
+        if (rawItems is List) {
+          for (final e in rawItems) {
+            if (e is Map) {
+              final name = (e['productName'] ?? '').toString();
+              final q = int.tryParse((e['quantity'] ?? '0').toString()) ?? 0;
+              if (name.isNotEmpty && q > 0) qtyMap[name] = q;
+            }
+          }
+        }
+        final totalCups = qtyMap.values.fold(0, (a, b) => a + b);
+        final summaryParts = qtyMap.entries.map((e) => '${e.key} ${e.value}').toList();
+        final tLabel = _fmtTime(row['createdAt']?.toString());
+        final summary = '${summaryParts.join(', ')} · $totalCups cup · $tLabel';
+        final uiStatus = rawSt == 'PENDING'
+            ? 'menunggu'
+            : (rawSt == 'DISPATCHED' || rawSt == 'RECEIVED')
+                ? 'diantar'
+                : rawSt == 'REJECTED'
+                    ? 'ditolak'
+                    : 'selesai';
+        final cartCode = (row['pushcartCode'] ?? 'CART').toString();
+        final riderName = (row['riderName'] ?? 'Rider').toString();
+        parsed.add(_LiveRefillItem(
+          id: row['id'].toString(),
+          rawStatus: rawSt,
+          timeLabel: tLabel,
+          referenceCode: row['referenceCode']?.toString(),
+          rejectReason: row['rejectReason']?.toString(),
+          req: RefillReq(
+            cart: cartCode,
+            rider: riderName,
+            summary: summary,
+            qty: qtyMap,
+            urgent: rawSt == 'PENDING',
+            status: uiStatus,
+            handover: (row['handover'] ?? 'Rider ambil').toString(),
+            location: (row['location'] ?? 'Taman Suropati').toString(),
+          ),
+        ));
+      }
+      if (!mounted) return;
+      setState(() {
+        _items = parsed;
+        _error = null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _completeItem(_LiveRefillItem item) async {
+    if (_busyId != null) return;
+    if (item.rawStatus == 'DISPATCHED') {
+      snack(context, 'Menunggu Rider mengonfirmasi terima di aplikasi Rider');
+      return;
+    }
+    setState(() => _busyId = item.id);
+    try {
+      final token = await SessionStorage().readValidToken();
+      if (token == null) throw StateError('Sesi Checker tidak tersedia');
+      await ApiClient().post(
+        '/inventory/refill-requests/${item.id}/complete',
+        body: {},
+        token: token,
+      );
+      if (!mounted) return;
+      snack(context, 'Refill ${item.req.cart} selesai & masuk gerobak');
+      await _load(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      snack(context, 'Gagal selesaikan refill: $e');
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final s = CheckerState.instance;
-    List<RefillReq> by(String st) => s.refills.where((r) => r.status == st).toList();
-    final w = by('menunggu'), d = by('diantar'), f = by('selesai');
+    final w = _items.where((x) => x.rawStatus == 'PENDING').toList();
+    final d = _items
+        .where((x) => x.rawStatus == 'DISPATCHED' || x.rawStatus == 'RECEIVED')
+        .toList();
+    final f = _items
+        .where((x) => x.rawStatus == 'COMPLETED' || x.rawStatus == 'REJECTED')
+        .toList();
     final list = [w, d, f][_tab];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _Seg(['Menunggu (${w.length})', 'Diantar (${d.length})', 'Selesai (${f.length})'],
@@ -551,48 +888,75 @@ class _RefillBodyState extends State<_RefillBody> {
             child: Text(['Menunggu', 'Sedang diantar', 'Selesai'][_tab],
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800))),
         if (_tab == 0)
-          const Text('Urut paling mendesak',
+          const Text('Urut paling baru',
               style: TextStyle(fontSize: 11, color: AppColors.amberDark)),
       ]),
       const SizedBox(height: 8),
-      if (list.isEmpty) const CCard(child: Text('Tidak ada refill di sini.')),
-      for (final r in list)
+      if (_loading)
+        const CCard(child: Text('Memuat pengajuan refill...'))
+      else if (_error != null)
+        CCard(
+          onTap: _load,
+          child: Text('Gagal memuat: $_error (ketuk untuk coba lagi)',
+              style: const TextStyle(color: checkerRed, fontSize: 12)),
+        )
+      else if (list.isEmpty)
+        const CCard(child: Text('Tidak ada refill di sini.')),
+      for (final item in list)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: CCard(
             onTap: () async {
-              if (r.status == 'menunggu') {
-                await Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => RefillDetailScreen(req: r)));
-              } else if (r.status == 'diantar') {
-                s.update(() => r.status = 'selesai');
-                snack(context, 'Refill ${r.cart} ditandai selesai');
+              if (item.rawStatus == 'PENDING') {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => RefillDetailScreen(
+                      req: item.req,
+                      requestId: item.id,
+                    ),
+                  ),
+                );
+                await _load(silent: true);
+              } else if (item.rawStatus == 'DISPATCHED' ||
+                  item.rawStatus == 'RECEIVED') {
+                await _completeItem(item);
               }
-              if (mounted) setState(() {});
             },
             child: Row(children: [
-              CartBadge(r.cart, dark: r.status == 'diantar'),
+              CartBadge(item.req.cart,
+                  dark: item.rawStatus == 'DISPATCHED' ||
+                      item.rawStatus == 'RECEIVED'),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Bang ${r.rider}',
+                  Text(item.req.rider,
                       style: const TextStyle(
                           fontSize: 14, fontWeight: FontWeight.w800)),
-                  Text(r.summary,
+                  Text(item.req.summary,
                       style: const TextStyle(
                           fontSize: 10, color: AppColors.textBrown)),
                 ]),
               ),
-              if (r.status == 'menunggu')
-                Tag(r.urgent ? 'Mendesak' : 'Menunggu',
-                    color: r.urgent ? checkerRed : AppColors.amberDark,
-                    bg: r.urgent
-                        ? const Color(0xFFFDE7E4)
-                        : const Color(0xFFFBEBD0)),
-              if (r.status == 'diantar')
-                const Tag('Ketuk: selesai', color: checkerGreen, bg: Color(0xFFDDF3E7)),
-              if (r.status == 'selesai')
+              if (item.rawStatus == 'PENDING')
+                const Tag('Menunggu',
+                    color: AppColors.amberDark,
+                    bg: Color(0xFFFBEBD0)),
+              if (item.rawStatus == 'DISPATCHED')
+                const Tag('Menunggu Rider',
+                    color: AppColors.amberDark,
+                    bg: Color(0xFFFBEBD0)),
+              if (item.rawStatus == 'RECEIVED')
+                Tag(
+                  _busyId == item.id ? 'Menyelesaikan...' : 'Ketuk: selesai',
+                  color: checkerGreen,
+                  bg: const Color(0xFFDDF3E7),
+                ),
+              if (item.rawStatus == 'COMPLETED')
                 const Icon(Icons.check_circle, color: checkerGreen, size: 18),
+              if (item.rawStatus == 'REJECTED')
+                const Tag('Ditolak',
+                    color: checkerRed, bg: Color(0xFFFDE7E4)),
               const Icon(Icons.chevron_right, size: 18),
             ]),
           ),
@@ -604,8 +968,9 @@ class _RefillBodyState extends State<_RefillBody> {
 }
 
 class RefillDetailScreen extends StatefulWidget {
-  const RefillDetailScreen({super.key, required this.req});
+  const RefillDetailScreen({super.key, required this.req, this.requestId});
   final RefillReq req;
+  final String? requestId;
 
   @override
   State<RefillDetailScreen> createState() => _RefillDetailScreenState();
@@ -635,15 +1000,69 @@ class _RefillDetailScreenState extends State<RefillDetailScreen> {
         ActionPair(
             left: 'Tolak',
             right: 'Setujui Refill',
-            onLeft: () {
+            onLeft: () async {
+              if (widget.requestId != null) {
+                try {
+                  final token = await SessionStorage().readValidToken();
+                  if (token == null) throw StateError('Sesi Checker tidak tersedia');
+                  await ApiClient().post(
+                    '/inventory/refill-requests/${widget.requestId}/reject',
+                    body: {'reason': 'Ditolak Checker'},
+                    token: token,
+                  );
+                  if (!mounted) return;
+                  snack(context, 'Refill ditolak');
+                  Navigator.pop(context);
+                } catch (e) {
+                  if (!mounted) return;
+                  snack(context, 'Gagal tolak refill: $e');
+                }
+                return;
+              }
               CheckerState.instance.rejectRefill(r);
               snack(context, 'Refill ditolak');
               Navigator.pop(context);
             },
             onRight: () async {
+              final selected = {
+                for (final e in _qty.entries)
+                  if (e.value > 0) e.key: e.value
+              };
+              if (selected.isEmpty) {
+                snack(context, 'Minimal 1 menu harus lebih dari 0');
+                return;
+              }
+              if (widget.requestId != null) {
+                try {
+                  final token = await SessionStorage().readValidToken();
+                  if (token == null) throw StateError('Sesi Checker tidak tersedia');
+                  final items = [
+                    for (final e in selected.entries)
+                      {'productName': e.key, 'quantity': e.value}
+                  ];
+                  final res = await ApiClient().post(
+                    '/inventory/refill-requests/${widget.requestId}/approve',
+                    body: {'items': items, 'handover': _mode},
+                    token: token,
+                  );
+                  final data = res['data'];
+                  final refCode = (data is Map ? data['referenceCode'] : null) ?? '';
+                  if (!mounted) return;
+                  await checkerSuccess(
+                    context,
+                    'Refill Disetujui',
+                    'Transfer $refCode dikirim. Menunggu Rider terima.',
+                  );
+                  if (mounted) Navigator.pop(context);
+                } catch (e) {
+                  if (!mounted) return;
+                  snack(context, 'Gagal setujui refill: $e');
+                }
+                return;
+              }
               r.qty
                 ..clear()
-                ..addAll({for (final e in _qty.entries) if (e.value > 0) e.key: e.value});
+                ..addAll(selected);
               r.handover = _mode;
               CheckerState.instance.approveRefill(r);
               await checkerSuccess(context, 'Pesanan Telah Diterima',

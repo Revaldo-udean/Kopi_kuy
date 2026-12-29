@@ -13,8 +13,10 @@ const Color riderPanel = Color(0xFFF6EEDF);
 const Color riderCard = Color(0xFFD9D1C2);
 const Color riderDark = Color(0xFF2B1810);
 const Color riderTeal = Color(0xFF0E6B73);
+
 /// Warna teks sekunder rider (lebih gelap supaya mudah dibaca).
 const Color riderMuted = Color(0xFF3F2A1E);
+
 /// Warna teks utama rider.
 const Color riderInk = Color(0xFF1B0F09);
 
@@ -23,7 +25,8 @@ const String riderRoute = '/rider';
 
 void goRiderTab(BuildContext context, int i) {
   riderTab.value = i;
-  Navigator.popUntil(context, (r) => r.settings.name == riderRoute || r.isFirst);
+  Navigator.popUntil(
+      context, (r) => r.settings.name == riderRoute || r.isFirst);
 }
 
 /// Kerangka halaman rider: kepala kuning "Halo, Dayat!" + panel krem + menu bawah.
@@ -87,48 +90,51 @@ class RiderHeader extends StatelessWidget {
     return ListenableBuilder(
       listenable: RiderState.instance,
       builder: (context, _) => Container(
-      color: AppColors.yellow,
-      padding: EdgeInsets.fromLTRB(
-          14, MediaQuery.of(context).padding.top + 10, 14, 12),
-      child: Row(
-        children: [
-          PhotoAvatar(
-            bytes: s.photo,
-            letter: s.name.isEmpty ? '?' : s.name[0].toUpperCase(),
-            size: 36,
-            color: AppColors.coffeeDark,
-            onTap: () => goRiderTab(context, 3),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Halo, ${s.name}!',
-                    style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.coffeeDark)),
-                Text('(${s.cart})',
-                    style: const TextStyle(
-                        fontSize: 11, color: AppColors.coffeeDark)),
-              ],
-            ),
-          ),
-          GestureDetector(
-            onTap: () => showRiderNotifications(context),
-            child: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(12)),
-              child: const Icon(Icons.notifications_none,
-                  color: AppColors.coffeeDark, size: 22),
-            ),
-          ),
-        ],
-      )),
+          color: AppColors.yellow,
+          padding: EdgeInsets.fromLTRB(
+              14, MediaQuery.of(context).padding.top + 10, 14, 12),
+          child: Row(
+            children: [
+              PhotoAvatar(
+                bytes: s.photo,
+                letter: s.name.isEmpty ? '?' : s.name[0].toUpperCase(),
+                size: 36,
+                color: AppColors.coffeeDark,
+                onTap: () => goRiderTab(context, 3),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Halo, ${s.name}!',
+                        style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.coffeeDark)),
+                    Text(
+                        s.cartFromBackend
+                            ? 'Gerobak ${s.cart}'
+                            : 'Gerobak demo: ${s.cart}',
+                        style: const TextStyle(
+                            fontSize: 11, color: AppColors.coffeeDark)),
+                  ],
+                ),
+              ),
+              GestureDetector(
+                onTap: () => showRiderNotifications(context),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(12)),
+                  child: const Icon(Icons.notifications_none,
+                      color: AppColors.coffeeDark, size: 22),
+                ),
+              ),
+            ],
+          )),
     );
   }
 }
@@ -203,23 +209,21 @@ class RiderNav extends StatelessWidget {
                     children: [
                       Icon(index == i ? _items[i].$2 : _items[i].$1,
                           size: 25,
-                          color: index == i
-                              ? AppColors.amber
-                              : riderMuted),
+                          color: index == i ? AppColors.amber : riderMuted),
                       const SizedBox(height: 2),
                       FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(_items[i].$3,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: index == i
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: index == i
-                                  ? AppColors.amber
-                                  : riderMuted))),
+                          fit: BoxFit.scaleDown,
+                          child: Text(_items[i].$3,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: index == i
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: index == i
+                                      ? AppColors.amber
+                                      : riderMuted))),
                     ],
                   ),
                 ),
@@ -264,7 +268,8 @@ class RiderButton extends StatelessWidget {
 
 /// Tombol abu-abu terang (Refill stock, Salin pesanan kemarin).
 class RiderSoftButton extends StatelessWidget {
-  const RiderSoftButton(this.label, {super.key, required this.onTap, this.icon});
+  const RiderSoftButton(this.label,
+      {super.key, required this.onTap, this.icon});
   final String label;
   final VoidCallback onTap;
   final IconData? icon;
@@ -286,9 +291,7 @@ class RiderSoftButton extends StatelessWidget {
           ],
           Text(label,
               style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: riderDark)),
+                  fontSize: 15, fontWeight: FontWeight.w800, color: riderDark)),
         ]),
       ),
     );
@@ -296,7 +299,12 @@ class RiderSoftButton extends StatelessWidget {
 }
 
 class RiderCard extends StatelessWidget {
-  const RiderCard({super.key, required this.child, this.color = AppColors.white, this.padding = 14, this.onTap});
+  const RiderCard(
+      {super.key,
+      required this.child,
+      this.color = AppColors.white,
+      this.padding = 14,
+      this.onTap});
   final Widget child;
   final Color color;
   final double padding;
@@ -518,8 +526,7 @@ class MenuQtyRow extends StatelessWidget {
                 child: Text('$qty',
                     style: const TextStyle(
                         fontSize: 15, fontWeight: FontWeight.w800)))),
-        _circle(
-            Icons.add,
+        _circle(Icons.add,
             (max == null || qty < max!) ? () => onChanged(qty + 1) : null),
       ]),
     );

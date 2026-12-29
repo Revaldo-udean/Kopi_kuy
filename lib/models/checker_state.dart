@@ -20,8 +20,9 @@ const checkerMenu = <CheckerMenu>[
   CheckerMenu('Ice Chocolate', 10000),
 ];
 
-int priceOf(String n) =>
-    checkerMenu.firstWhere((m) => m.name == n, orElse: () => const CheckerMenu('', 0)).price;
+int priceOf(String n) => checkerMenu
+    .firstWhere((m) => m.name == n, orElse: () => const CheckerMenu('', 0))
+    .price;
 
 /// Pengajuan stok besok dari rider.
 class StockOrder {
@@ -116,6 +117,7 @@ class CheckerState extends ChangeNotifier {
 
   Uint8List? photo; // foto profil
   String name = 'Andi';
+  String? assignedWarehouseCode;
   String phone = '+62 812 3456 3890';
   bool notifOn = true;
 
@@ -134,25 +136,36 @@ class CheckerState extends ChangeNotifier {
         time: '19.12',
         tag: 'Stok kurang',
         note: '',
-        qty: {'Kopi Susu': 15, 'Americano': 15, 'Aren Latte': 15, 'Matcha Latte': 15, 'Ice Chocolate': 15}),
-    StockOrder(
-        cart: '504',
-        rider: 'Udin',
-        time: '19.30',
-        tag: 'Baru',
-        qty: {'Kopi Susu': 15, 'Americano': 15, 'Aren Latte': 15, 'Matcha Latte': 15}),
-    StockOrder(
-        cart: '506',
-        rider: 'Fajar',
-        time: '19.48',
-        tag: 'Diubah',
-        qty: {'Kopi Susu': 15, 'Americano': 15, 'Aren Latte': 10, 'Matcha Latte': 10}),
+        qty: {
+          'Kopi Susu': 15,
+          'Americano': 15,
+          'Aren Latte': 15,
+          'Matcha Latte': 15,
+          'Ice Chocolate': 15
+        }),
+    StockOrder(cart: '504', rider: 'Udin', time: '19.30', tag: 'Baru', qty: {
+      'Kopi Susu': 15,
+      'Americano': 15,
+      'Aren Latte': 15,
+      'Matcha Latte': 15
+    }),
+    StockOrder(cart: '506', rider: 'Fajar', time: '19.48', tag: 'Diubah', qty: {
+      'Kopi Susu': 15,
+      'Americano': 15,
+      'Aren Latte': 10,
+      'Matcha Latte': 10
+    }),
     StockOrder(
         cart: '505',
         rider: 'Joko',
         time: '18.40',
         status: 'disetujui',
-        qty: {'Kopi Susu': 12, 'Americano': 12, 'Aren Latte': 12, 'Matcha Latte': 12}),
+        qty: {
+          'Kopi Susu': 12,
+          'Americano': 12,
+          'Aren Latte': 12,
+          'Matcha Latte': 12
+        }),
   ];
   final List<String> notSent = ['507 Bang Rian'];
 
@@ -215,7 +228,8 @@ class CheckerState extends ChangeNotifier {
   ];
 
   final List<StockLog> stockLog = [
-    StockLog('Kemarin 16.40', 'Masuk +60 Kopi Susu, +40 Americano dari supplier'),
+    StockLog(
+        'Kemarin 16.40', 'Masuk +60 Kopi Susu, +40 Americano dari supplier'),
   ];
   AbsenQr? qrMorning, qrEvening;
 
@@ -225,11 +239,13 @@ class CheckerState extends ChangeNotifier {
   // Angka dasar untuk dashboard.
   final int baseSales = 1240000;
 
-  int get pendingStock => stockOrders.where((o) => o.status == 'menunggu').length;
+  int get pendingStock =>
+      stockOrders.where((o) => o.status == 'menunggu').length;
   int get pendingRefill => refills.where((r) => r.status == 'menunggu').length;
   int get pendingReports => reports.where((r) => r.status == 'menunggu').length;
   int get pendingAbsen => attendance
-      .where((a) => a.morningStatus == 'menunggu' || a.eveningStatus == 'menunggu')
+      .where(
+          (a) => a.morningStatus == 'menunggu' || a.eveningStatus == 'menunggu')
       .length;
   int get totalPending =>
       pendingStock + pendingRefill + pendingReports + pendingAbsen;
@@ -245,7 +261,8 @@ class CheckerState extends ChangeNotifier {
   }
 
   /// Input stok gudang. [replace] = true berarti koreksi (jumlah diganti), false = stok masuk (ditambah).
-  void inputWarehouse(Map<String, int> qty, {required bool replace, String note = ''}) {
+  void inputWarehouse(Map<String, int> qty,
+      {required bool replace, String note = ''}) {
     final parts = <String>[];
     qty.forEach((k, v) {
       if (v < 0 || (!replace && v == 0)) return;
@@ -260,8 +277,7 @@ class CheckerState extends ChangeNotifier {
     if (parts.isNotEmpty) {
       stockLog.insert(
           0,
-          StockLog(
-              'Hari ini ${_now()}',
+          StockLog('Hari ini ${_now()}',
               '${replace ? 'Koreksi' : 'Masuk'} ${parts.join(', ')}${note.isEmpty ? '' : ' ($note)'}'));
     }
     notifyListeners();
@@ -276,7 +292,8 @@ class CheckerState extends ChangeNotifier {
       b.write(chars[rnd.nextInt(chars.length)]);
     }
     final code = 'ABS-${morning ? 'P' : 'S'}-${_now().replaceAll('.', '')}-$b';
-    final qr = AbsenQr(morning, code, DateTime.now().add(const Duration(minutes: 10)));
+    final qr =
+        AbsenQr(morning, code, DateTime.now().add(const Duration(minutes: 10)));
     if (morning) {
       qrMorning = qr;
     } else {
@@ -300,7 +317,10 @@ class CheckerState extends ChangeNotifier {
 
   /// Rider mengajukan stok besok. Menggantikan pengajuan menunggu milik gerobak yang sama.
   void addStockOrder(String cart, String rider, Map<String, int> qty) {
-    final clean = {for (final e in qty.entries) if (e.value > 0) e.key: e.value};
+    final clean = {
+      for (final e in qty.entries)
+        if (e.value > 0) e.key: e.value
+    };
     stockOrders.removeWhere((o) => o.cart == cart && o.status == 'menunggu');
     final now = DateTime.now();
     stockOrders.insert(
@@ -317,7 +337,10 @@ class CheckerState extends ChangeNotifier {
   }
 
   void addRefill(String cart, String rider, Map<String, int> qty) {
-    final clean = {for (final e in qty.entries) if (e.value > 0) e.key: e.value};
+    final clean = {
+      for (final e in qty.entries)
+        if (e.value > 0) e.key: e.value
+    };
     refills.removeWhere((r) => r.cart == cart && r.status == 'menunggu');
     refills.insert(
         0,
@@ -331,7 +354,8 @@ class CheckerState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addReport(String cart, String rider, String menu, String type, String note) {
+  void addReport(
+      String cart, String rider, String menu, String type, String note) {
     final now = DateTime.now();
     reports.insert(
         0,

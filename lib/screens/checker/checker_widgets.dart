@@ -7,7 +7,16 @@ import '../../widgets/profile_photo.dart';
 import '../rider/rider_widgets.dart';
 
 export '../rider/rider_widgets.dart'
-    show RiderCard, RiderButton, RiderSoftButton, showRiderSuccess, fmt, riderPanel, riderDark, riderTeal, riderCard;
+    show
+        RiderCard,
+        RiderButton,
+        RiderSoftButton,
+        showRiderSuccess,
+        fmt,
+        riderPanel,
+        riderDark,
+        riderTeal,
+        riderCard;
 
 /// Tab aktif checker: 0 Beranda, 1 Verifikasi, 2 Database, 3 Akun.
 final ValueNotifier<int> checkerTab = ValueNotifier<int>(0);
@@ -18,14 +27,20 @@ const Color checkerLine = Color(0xFFE8DECB);
 
 void goCheckerTab(BuildContext context, int i) {
   checkerTab.value = i;
-  Navigator.popUntil(context, (r) => r.settings.name == checkerRoute || r.isFirst);
+  Navigator.popUntil(
+      context, (r) => r.settings.name == checkerRoute || r.isFirst);
 }
 
 String rp(int v) => fmt(v).replaceFirst('Rp.', 'Rp');
 
 /// Kepala kuning checker. Dengan [title] jadi kepala layar dalam (tombol kembali).
 class CheckerHeader extends StatelessWidget {
-  const CheckerHeader({super.key, this.title, this.subtitle, this.back = false, this.home = false});
+  const CheckerHeader(
+      {super.key,
+      this.title,
+      this.subtitle,
+      this.back = false,
+      this.home = false});
   final String? title, subtitle;
   final bool back;
   final bool home;
@@ -36,84 +51,89 @@ class CheckerHeader extends StatelessWidget {
     return ListenableBuilder(
       listenable: CheckerState.instance,
       builder: (context, _) => Container(
-      width: double.infinity,
-      color: AppColors.yellow,
-      padding: EdgeInsets.fromLTRB(
-          14, MediaQuery.of(context).padding.top + 10, 14, 14),
-      child: Row(children: [
-        if (back) ...[
-          GestureDetector(
-            onTap: () => Navigator.maybePop(context),
-            child: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                  color: const Color(0xFFFFE27A),
-                  borderRadius: BorderRadius.circular(12)),
-              child: const Icon(Icons.chevron_left, size: 26),
-            ),
-          ),
-          const SizedBox(width: 12),
-        ],
-        if (home) ...[
-          PhotoAvatar(
-            bytes: s.photo,
-            letter: s.name.isEmpty ? '?' : s.name[0],
-            size: 36,
-            color: AppColors.coffeeDark,
-            onTap: () => goCheckerTab(context, 3),
-          ),
-          const SizedBox(width: 10),
-        ],
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(home ? 'Halo, ${s.name}!' : (title ?? ''),
-                style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.coffeeDark)),
-            if (home)
-              Container(
-                margin: const EdgeInsets.only(top: 2),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                    color: const Color(0xFFFFE27A),
-                    borderRadius: BorderRadius.circular(8)),
-                child: const Text('Checker · Gudang Kopi Kuy',
-                    style:
-                        TextStyle(fontSize: 10, fontWeight: FontWeight.w600)),
-              )
-            else if (subtitle != null)
-              Text(subtitle!,
-                  style: const TextStyle(
-                      fontSize: 11, color: AppColors.coffeeDark)),
-          ]),
-        ),
-        if (home)
-          GestureDetector(
-            onTap: () => showCheckerAlerts(context),
-            child: Stack(clipBehavior: Clip.none, children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(12)),
-                child: const Icon(Icons.notifications_none, size: 22),
+          width: double.infinity,
+          color: AppColors.yellow,
+          padding: EdgeInsets.fromLTRB(
+              14, MediaQuery.of(context).padding.top + 10, 14, 14),
+          child: Row(children: [
+            if (back) ...[
+              GestureDetector(
+                onTap: () => Navigator.maybePop(context),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                      color: const Color(0xFFFFE27A),
+                      borderRadius: BorderRadius.circular(12)),
+                  child: const Icon(Icons.chevron_left, size: 26),
+                ),
               ),
-              if (s.totalPending > 0)
-                Positioned(
-                    right: 6,
-                    top: 6,
-                    child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                            color: checkerRed, shape: BoxShape.circle))),
-            ]),
-          ),
-      ])),
+              const SizedBox(width: 12),
+            ],
+            if (home) ...[
+              PhotoAvatar(
+                bytes: s.photo,
+                letter: s.name.isEmpty ? '?' : s.name[0],
+                size: 36,
+                color: AppColors.coffeeDark,
+                onTap: () => goCheckerTab(context, 3),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(home ? 'Halo, ${s.name}!' : (title ?? ''),
+                        style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.coffeeDark)),
+                    if (home)
+                      Container(
+                        margin: const EdgeInsets.only(top: 2),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                            color: const Color(0xFFFFE27A),
+                            borderRadius: BorderRadius.circular(8)),
+                        child: Text(
+                            s.assignedWarehouseCode == null
+                                ? 'Checker · Gudang belum terverifikasi'
+                                : 'Checker · ${s.assignedWarehouseCode}',
+                            style: TextStyle(
+                                fontSize: 10, fontWeight: FontWeight.w600)),
+                      )
+                    else if (subtitle != null)
+                      Text(subtitle!,
+                          style: const TextStyle(
+                              fontSize: 11, color: AppColors.coffeeDark)),
+                  ]),
+            ),
+            if (home)
+              GestureDetector(
+                onTap: () => showCheckerAlerts(context),
+                child: Stack(clipBehavior: Clip.none, children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(12)),
+                    child: const Icon(Icons.notifications_none, size: 22),
+                  ),
+                  if (s.totalPending > 0)
+                    Positioned(
+                        right: 6,
+                        top: 6,
+                        child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                                color: checkerRed, shape: BoxShape.circle))),
+                ]),
+              ),
+          ])),
     );
   }
 }
@@ -197,7 +217,8 @@ class CheckerNav extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(color: AppColors.white, boxShadow: [
-        BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, -2))
+        BoxShadow(
+            color: Color(0x14000000), blurRadius: 12, offset: Offset(0, -2))
       ]),
       child: SafeArea(
         top: false,
@@ -248,7 +269,13 @@ class CheckerNav extends StatelessWidget {
 
 /// Kotak kartu putih berbingkai tipis seperti di desain checker.
 class CCard extends StatelessWidget {
-  const CCard({super.key, required this.child, this.color = AppColors.white, this.padding = 12, this.onTap, this.border});
+  const CCard(
+      {super.key,
+      required this.child,
+      this.color = AppColors.white,
+      this.padding = 12,
+      this.onTap,
+      this.border});
   final Widget child;
   final Color color;
   final double padding;
@@ -274,7 +301,10 @@ class CCard extends StatelessWidget {
 
 /// Lencana kecil berwarna (Stok kurang, Baru, Diubah, ...).
 class Tag extends StatelessWidget {
-  const Tag(this.text, {super.key, this.color = AppColors.amberDark, this.bg = const Color(0xFFFBEBD0)});
+  const Tag(this.text,
+      {super.key,
+      this.color = AppColors.amberDark,
+      this.bg = const Color(0xFFFBEBD0)});
   final String text;
   final Color color, bg;
 
@@ -405,16 +435,17 @@ class StepperRow extends StatelessWidget {
       decoration: BoxDecoration(
           color: warn ? const Color(0xFFFDEDEA) : AppColors.white,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-              color: warn ? const Color(0xFFF2B5AE) : checkerLine)),
+          border:
+              Border.all(color: warn ? const Color(0xFFF2B5AE) : checkerLine)),
       child: Row(children: [
         MenuPhoto(name, size: 56),
         const SizedBox(width: 10),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name,
-                style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700)),
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             Text(rp(price),
                 style: const TextStyle(
                     fontSize: 12,
@@ -502,7 +533,8 @@ void showCheckerAlerts(BuildContext context) {
   final items = <String>[
     if (s.pendingStock > 0) '${s.pendingStock} pengajuan stok besok menunggu',
     if (s.pendingRefill > 0) '${s.pendingRefill} refill menunggu',
-    if (s.pendingReports > 0) '${s.pendingReports} laporan kerusakan belum dicek',
+    if (s.pendingReports > 0)
+      '${s.pendingReports} laporan kerusakan belum dicek',
     if (s.pendingAbsen > 0) '${s.pendingAbsen} rider menunggu verifikasi absen',
     ...s.notices,
   ];

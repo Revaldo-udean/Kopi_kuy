@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/api_client.dart';
+import '../../core/services/session_storage.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/checker_state.dart';
 import '../../models/rider_state.dart';
@@ -10,8 +12,52 @@ import 'stock_input_screen.dart';
 import 'verifikasi_screens.dart';
 
 /// Beranda Checker: tugas hari ini, 4 menu, perlu perhatian, stok gudang.
-class CheckerHomeScreen extends StatelessWidget {
+class CheckerHomeScreen extends StatefulWidget {
   const CheckerHomeScreen({super.key});
+
+  @override
+  State<CheckerHomeScreen> createState() => _CheckerHomeScreenState();
+}
+
+class _CheckerHomeScreenState extends State<CheckerHomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _syncWarehouse();
+  }
+
+  Future<void> _syncWarehouse() async {
+    try {
+      final token = await SessionStorage().readValidToken();
+      if (token == null) return;
+      final api = ApiClient();
+      final whRes = await api.get('/inventory/warehouses', token: token);
+      final whList = whRes['data'];
+      if (whList is! List || whList.isEmpty) return;
+      final whId = whList.first['id'].toString();
+      final balRes = await api.get(
+        '/inventory/balances?warehouseId=$whId&limit=100',
+        token: token,
+      );
+      final rows = balRes['data'];
+      if (rows is! List) return;
+      final totals = <String, int>{};
+      for (final row in rows) {
+        if (row is! Map || row['bucket'] != 'AVAILABLE') continue;
+        final batch = row['batch'];
+        final product = batch is Map ? batch['product'] : null;
+        final name = product is Map ? product['name']?.toString() : null;
+        if (name == null || name.isEmpty) continue;
+        final oh = int.tryParse((row['quantityOnHand'] ?? '0').toString()) ?? 0;
+        final h = int.tryParse((row['quantityHeld'] ?? '0').toString()) ?? 0;
+        totals[name] = (totals[name] ?? 0) + (oh > h ? oh - h : 0);
+      }
+      if (totals.isEmpty || !mounted) return;
+      CheckerState.instance.update(() {
+        totals.forEach((k, v) => CheckerState.instance.warehouse[k] = v);
+      });
+    } catch (_) {}
+  }
 
   void _go(int section) {
     verifSection.value = section;
@@ -21,38 +67,45 @@ class CheckerHomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([CheckerState.instance, RiderState.instance]),
+      listenable:
+          Listenable.merge([CheckerState.instance, RiderState.instance]),
       builder: (context, _) {
         final s = CheckerState.instance;
-        final first = s.reports.where((r) => r.status == 'menunggu').firstOrNull;
+        final first =
+            s.reports.where((r) => r.status == 'menunggu').firstOrNull;
         return Column(children: [
           const CheckerHeader(home: true),
           CheckerPanel(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                     color: AppColors.coffeeDark,
                     borderRadius: BorderRadius.circular(16)),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    const Expanded(
-                        child: Text('Tugas hari ini',
-                            style: TextStyle(color: Colors.white70, fontSize: 11))),
-                    const Text('Senin 02 Oktober 2026',
-                        style: TextStyle(color: Colors.white70, fontSize: 10)),
-                  ]),
-                  const SizedBox(height: 4),
-                  Text(
-                      s.totalPending == 0
-                          ? 'Semua sudah diverifikasi'
-                          : '${s.totalPending} menunggu verifikasi',
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800)),
-                ]),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        const Expanded(
+                            child: Text('Tugas hari ini',
+                                style: TextStyle(
+                                    color: Colors.white70, fontSize: 11))),
+                        const Text('Senin 02 Oktober 2026',
+                            style:
+                                TextStyle(color: Colors.white70, fontSize: 10)),
+                      ]),
+                      const SizedBox(height: 4),
+                      Text(
+                          s.totalPending == 0
+                              ? 'Semua sudah diverifikasi'
+                              : '${s.totalPending} menunggu verifikasi',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800)),
+                    ]),
               ),
               const SizedBox(height: 12),
               Row(children: [
@@ -81,11 +134,8 @@ class CheckerHomeScreen extends StatelessWidget {
               CCard(
                 padding: 0,
                 child: Column(children: [
-                  _alert(
-                      'Gerobak 503 minta refill Kopi Susu',
-                      'Sisa 2 cup · 2 menit lalu',
-                      checkerRed,
-                      () => _go(1)),
+                  _alert('Gerobak 503 minta refill Kopi Susu',
+                      'Sisa 2 cup · 2 menit lalu', checkerRed, () => _go(1)),
                   _alert(
                       'Stok Matcha Latte di gudang tinggal ${s.warehouse['Matcha Latte']}',
                       'Kurang 6 untuk pesanan besok',
@@ -107,13 +157,14 @@ class CheckerHomeScreen extends StatelessWidget {
               Row(children: [
                 const Expanded(
                     child: Text('Stok gudang',
-                        style:
-                            TextStyle(fontSize: 14, fontWeight: FontWeight.w800))),
+                        style: TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w800))),
                 GestureDetector(
                   onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                          builder: (_) => const StockInputScreen())),
+                          builder: (_) => const StockInputScreen()))
+                      .then((_) => _syncWarehouse()),
                   child: Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -164,14 +215,16 @@ class CheckerHomeScreen extends StatelessWidget {
                   ]),
                   const SizedBox(height: 8),
                   const Text('cup tersedia',
-                      style: TextStyle(fontSize: 10, color: AppColors.textBrown)),
+                      style:
+                          TextStyle(fontSize: 10, color: AppColors.textBrown)),
                 ]),
               ),
               const SizedBox(height: 16),
               Row(children: [
                 const Expanded(
                   child: Text('Stok harian',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                 ),
                 GestureDetector(
                   onTap: () => Navigator.push(
@@ -211,16 +264,29 @@ class CheckerHomeScreen extends StatelessWidget {
   Widget _dailyTable() {
     final r = RiderState.instance;
     // Gerobak lain (504, 506, 507) memakai angka contoh; gerobak 503 mengikuti aplikasi Rider.
-    const keluar = {'Kopi Susu': 60, 'Americano': 60, 'Aren Latte': 60, 'Matcha Latte': 60, 'Ice Chocolate': 45};
-    const soldOther = {'Kopi Susu': 33, 'Americano': 30, 'Aren Latte': 31, 'Matcha Latte': 29, 'Ice Chocolate': 30};
-    Widget cell(String t, {bool head = false, Color? c, int flex = 1}) => Expanded(
-        flex: flex,
-        child: Text(t,
-            textAlign: flex == 2 ? TextAlign.left : TextAlign.center,
-            style: TextStyle(
-                fontSize: 11,
-                fontWeight: head ? FontWeight.w700 : FontWeight.w500,
-                color: c)));
+    const keluar = {
+      'Kopi Susu': 60,
+      'Americano': 60,
+      'Aren Latte': 60,
+      'Matcha Latte': 60,
+      'Ice Chocolate': 45
+    };
+    const soldOther = {
+      'Kopi Susu': 33,
+      'Americano': 30,
+      'Aren Latte': 31,
+      'Matcha Latte': 29,
+      'Ice Chocolate': 30
+    };
+    Widget cell(String t, {bool head = false, Color? c, int flex = 1}) =>
+        Expanded(
+            flex: flex,
+            child: Text(t,
+                textAlign: flex == 2 ? TextAlign.left : TextAlign.center,
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: head ? FontWeight.w700 : FontWeight.w500,
+                    color: c)));
     var totKeluar = 0, totJual = 0, totRusak = 0, totSisa = 0;
     final rows = <Widget>[];
     for (final m in checkerMenu) {
@@ -293,7 +359,8 @@ class CheckerHomeScreen extends StatelessWidget {
           ]),
           const Spacer(),
           Text(title,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              style:
+                  const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
         ]),
       ),
     );
@@ -313,7 +380,8 @@ class CheckerHomeScreen extends StatelessWidget {
           Icon(Icons.circle, size: 7, color: dot),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(t,
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w700)),
