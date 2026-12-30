@@ -199,6 +199,122 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
     if (_mode != 0) unawaited(_reloadCartStock());
   }
 
+  bool _copying = false;
+
+  Future<void> _copyYesterday() async {
+    if (_mode != 2 || _copying || _submitting || _sent) return;
+    final draft = _qty;
+    final before = Map<String, int>.of(draft);
+    final api = ApiClient();
+    final session = SessionStorage();
+    setState(() => _copying = true);
+
+    try {
+      final token = await session.readValidToken();
+      if (token == null) throw StateError('Sesi Rider habis. Login ulang.');
+
+      final me = (await api.get('/auth/me', token: token))['data'];
+      final userId = me is Map ? me['userId'] : null;
+      if (userId is! String || userId.isEmpty ||
+          me is! Map || me['roles'] is! List ||
+          !(me['roles'] as List).contains('RIDER')) {
+        throw StateError('Akun Rider tidak valid.');
+      }
+
+      final scope = (await api.get(
+        '/inventory/my-assignments', token: token,
+      ))['data'];
+      final rows = scope is Map ? scope['riderAssignments'] : null;
+      if (rows is! List || rows.length != 1 || rows.single is! Map) {
+        throw StateError('Perlu tepat satu gerobak aktif.');
+      }
+      final cart = rows.single['pushcart'];
+      final cartId = cart is Map ? cart['id'] : null;
+      if (cartId is! String || cartId.isEmpty) {
+        throw StateError('Gerobak Rider belum tersedia.');
+      }
+
+      final response = await api.get(
+        '/inventory/refill-requests?kind=TOMORROW',
+        token: token,
+      );
+      final history = response['data'];
+      if (history is! List) {
+        throw const FormatException('Riwayat tidak valid.');
+      }
+
+      const wib = Duration(hours: 7);
+      final yesterday = DateTime.now().toUtc().add(wib)
+          .subtract(const Duration(days: 1));
+      Map? chosen;
+      DateTime? latest;
+      for (final row in history) {
+        if (row is! Map || row['kind'] != 'TOMORROW' ||
+            row['riderUserId'] != userId || row['pushcartId'] != cartId ||
+            row['status'] == 'REJECTED') {
+          continue;
+        }
+        final created = DateTime.tryParse(row['createdAt'].toString());
+        if (created == null || !created.isUtc) {
+          throw StateError('Waktu pesanan tidak valid. Isian tidak diubah.');
+        }
+        if (!DateUtils.isSameDay(created.add(wib), yesterday)) continue;
+        if (latest == null || created.isAfter(latest)) {
+          latest = created;
+          chosen = row;
+        }
+      }
+
+      if (chosen == null) {
+        throw StateError(history.length >= 100
+            ? 'Pesanan kemarin tidak ditemukan di 100 data terbaru.'
+            : 'Tidak ada pesanan kemarin untuk akun dan gerobak ini.');
+      }
+
+      final items = chosen['items'];
+      if (items is! List || items.isEmpty) {
+        throw StateError('Pesanan kemarin tidak punya rincian.');
+      }
+      final names = <String, String>{
+        for (final m in riderMenu) m.name.trim().toLowerCase(): m.name,
+      };
+      if (names.length != riderMenu.length) {
+        throw StateError('Nama menu ganda. Isian tidak diubah.');
+      }
+      final next = {for (final m in riderMenu) m.name: 0};
+      final seen = <String>{};
+      for (final item in items) {
+        if (item is! Map) throw const FormatException('Item tidak valid.');
+        final raw = item['productName'];
+        final name = raw is String ? names[raw.trim().toLowerCase()] : null;
+        final qty = item['quantity'];
+        if (name == null || !seen.add(name) || qty is! int || qty <= 0) {
+          throw StateError('Menu atau jumlah tidak cocok. Isian tidak diubah.');
+        }
+        next[name] = qty;
+      }
+
+      final current = await session.readValidToken();
+      if (!mounted || _mode != 2 || !identical(_qty, draft)) return;
+      if (current != token) throw StateError('Sesi berubah. Buka ulang form.');
+      if (before.keys.any((name) => before[name] != _qty[name])) {
+        snack(context, 'Jumlah sudah lo edit. Isian manual dipertahankan.');
+        return;
+      }
+      setState(() => _qty = next);
+      snack(context, 'Pesanan kemarin disalin. Cek jumlah sebelum kirim.');
+    } catch (e) {
+      if (!mounted || _mode != 2 || !identical(_qty, draft)) return;
+      snack(context, e is StateError
+          ? e.message : 'Riwayat gagal dimuat. Isian tidak diubah.');
+    } finally {
+      api.close();
+      if (mounted && identical(_qty, draft)) {
+        setState(() => _copying = false);
+      }
+    }
+  }
+
   void _start(int mode) {
     if (mode == 1 && _activeRefill != null) {
       _openRefillTrack(_activeRefill!);
@@ -206,8 +322,9 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
     }
     setState(() {
       _mode = mode;
+      _copying = false;
       _sent = false;
-      _qty = {for (final m in riderMenu) m.name: mode == 1 ? 3 : 15};
+      _qty = {for (final m in riderMenu) m.name: mode == 1 ? 3 : 0};
     });
     unawaited(_reloadCartStock());
   }
@@ -215,7 +332,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
   int get _total => riderMenu.fold(0, (a, m) => a + m.price * _qty[m.name]!);
 
   String _mode0Banner() {
-    if (_activeRefill == null) return 'Berlaku : Senin 02 Oktober 2026';
+    if (_activeRefill == null) return 'Pilih refill hari ini atau pesan stok besok';
     final st = (_activeRefill!['status'] ?? '').toString();
     if (st == 'DISPATCHED') {
       return 'Refill sedang dikirim — ketuk Refill stock untuk terima';
@@ -227,7 +344,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
   }
 
   Future<void> _submitRequest() async {
-    if (_submitting) return;
+    if (_submitting || _copying || _sent) return;
     if (_total == 0) {
       snack(context, 'Isi jumlah dulu ya');
       setState(() => _slideKey++);
@@ -330,7 +447,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
               child: Text(
                   _mode == 1
                       ? 'Berlaku : Refill stock hari ini'
-                      : 'Berlaku : Senin 02 Oktober 2026',
+                      : 'Pesanan stok untuk besok',
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w800))),
           const SizedBox(height: 10),
@@ -350,15 +467,11 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
           ]),
           const SizedBox(height: 10),
           if (_mode == 2) ...[
-            RiderSoftButton('Salin pesanan kemarin', icon: Icons.history,
-                onTap: () {
-              setState(() {
-                for (final m in riderMenu) {
-                  _qty[m.name] = 15;
-                }
-              });
-              snack(context, 'Pesanan kemarin disalin');
-            }),
+            RiderSoftButton(
+              _copying ? 'Memuat pesanan...' : 'Salin pesanan kemarin',
+              icon: Icons.history,
+              onTap: _copyYesterday,
+            ),
             const SizedBox(height: 10),
           ],
           SlideAction(
