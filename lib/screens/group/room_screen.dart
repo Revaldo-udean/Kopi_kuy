@@ -32,6 +32,8 @@ class _RoomScreenState extends State<RoomScreen> {
       _loading = true;
       _errorMessage = null;
     });
+    final activeRoomCode = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? '';
+    if (activeRoomCode.isEmpty) return;
     final api = ApiClient();
     try {
       final svc = KuyBarengService(api);
@@ -106,7 +108,11 @@ class _RoomScreenState extends State<RoomScreen> {
     final sku = menuItems.isNotEmpty ? menuItems.first.effectiveSku : 'KOPI-SUSU';
     final api = ApiClient();
     try {
-      final room = await KuyBarengService(api).addItem((_remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? ''): (_remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? ''), sku: sku, qty: 1);
+      await svc.addItem(
+        code: activeRoomCode,
+        sku: 'AMERICANO',
+        qty: 1,
+      );
       if (!mounted) return;
       if (room != null) {
         setState(() => _remoteRoom = room);
