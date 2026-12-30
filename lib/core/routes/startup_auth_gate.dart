@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../services/api_client.dart';
+import '../../models/nav_state.dart';
 import '../services/auth_coordinator.dart';
+import '../services/customer_auth_service.dart';
 import '../services/auth_service.dart';
 import '../services/session_storage.dart';
 import '../../screens/onboarding/splash_screen.dart';
@@ -16,6 +18,8 @@ class StartupAuthGate extends StatefulWidget {
 
 class _StartupAuthGateState extends State<StartupAuthGate> {
   final ApiClient _api = ApiClient();
+  late final CustomerAuthService _customerAuth = CustomerAuthService(_api);
+  final CustomerSessionStorage _customerStorage = CustomerSessionStorage();
 
   late final AuthCoordinator _auth = AuthCoordinator(
     auth: AuthService(_api),
@@ -44,6 +48,27 @@ class _StartupAuthGateState extends State<StartupAuthGate> {
       if (!mounted) return;
 
       if (destination == null) {
+        final customerToken = await _customerStorage.readValidToken();
+        if (customerToken != null) {
+          try {
+            await _customerAuth.me(customerToken);
+            if (!mounted) return;
+            mainTab.value = 0;
+            Navigator.of(context).pushNamedAndRemoveUntil(
+              AppRoutes.home,
+              (route) => false,
+            );
+            return;
+          } on ApiException catch (error) {
+            if (error.statusCode == 401) {
+              await _customerStorage.clear();
+            } else {
+              rethrow;
+            }
+          }
+        }
+
+        if (!mounted) return;
         setState(() {
           _showCustomerOnboarding = true;
           _loading = false;

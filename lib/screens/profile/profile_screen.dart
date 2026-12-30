@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/routes/app_routes.dart';
+import '../../core/services/api_client.dart';
+import '../../core/services/customer_auth_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/cart.dart';
 import '../../models/user.dart';
@@ -237,8 +239,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _row(Icons.logout, 'Keluar', null,
                   danger: true,
                   last: true,
-                  onTap: () => Navigator.pushNamedAndRemoveUntil(context,
-                      AppRoutes.login, ModalRoute.withName(AppRoutes.splash))),
+                  onTap: () async {
+                    final storage = CustomerSessionStorage();
+                    final token = await storage.readValidToken();
+                    if (token != null) {
+                      final api = ApiClient();
+                      try {
+                        await CustomerAuthService(api).logout(token);
+                      } catch (_) {
+                      } finally {
+                        api.close();
+                      }
+                    }
+                    await storage.clear();
+                    if (!context.mounted) return;
+                    Navigator.pushNamedAndRemoveUntil(
+                      context,
+                      AppRoutes.login,
+                      ModalRoute.withName(AppRoutes.splash),
+                    );
+                  }),
             ]),
             const SizedBox(height: 24),
           ],
