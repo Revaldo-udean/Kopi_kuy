@@ -590,6 +590,11 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
       snack(context, 'Minimal 1 menu harus lebih dari 0');
       return;
     }
+    if (!hasCompleteTomorrowWarehouseStock(selected, _warehouse) ||
+        selected.entries.any((e) => e.value > _warehouse[e.key]!)) {
+      snack(context, 'Jumlah persetujuan melebihi stok gudang atau data stok tidak lengkap.');
+      return;
+    }
     try {
         final token = await SessionStorage().readValidToken();
         if (token == null) throw StateError('Sesi Checker tidak tersedia');
