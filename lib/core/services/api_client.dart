@@ -7,7 +7,7 @@ class ApiClient {
 
   final http.Client _client;
 
-  Uri _uri(String path, [<Map<String, String>>? query]) {
+  Uri _uri(String path, [Map<String, String>? query]) {
     final normalized = path.startsWith('/') ? path : '/$path';
     const base = String.fromEnvironment(
       'API_BASE_URL',
@@ -26,7 +26,7 @@ class ApiClient {
   Future<Map<String, dynamic>> get(
     String path, {
     String? token,
-    <Map<String, String>>? query,
+    Map<String, String>? query,
   }) async {
     final response = await _client
         .get(
@@ -40,24 +40,24 @@ class ApiClient {
 
   Future<Map<String, dynamic>> post(
     String path, {
-    <Map<String, dynamic>>? body,
+    Map<String, dynamic>? body,
     String? token,
-    <Map<String, String>>? extraHeaders,
+    Map<String, String>? extraHeaders,
   }) async {
     final response = await _client
         .post(
           _uri(path),
           headers: _headers(token, extraHeaders: extraHeaders),
-          body: jsonEncode(body ?? <Map<String, dynamic>>{}),
+          body: jsonEncode(body ?? <String, dynamic>{}),
         )
         .timeout(const Duration(seconds: 15));
 
     return _decode(response);
   }
 
-  <Map<String, String>> _headers(
+  Map<String, String> _headers(
     String? token, {
-    <Map<String, String>>? extraHeaders,
+    Map<String, String>? extraHeaders,
   }) => {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
@@ -65,18 +65,18 @@ class ApiClient {
         if (extraHeaders != null) ...extraHeaders,
       };
 
-  <Map<String, dynamic>> _decode(http.Response response) {
-    <Map<String, dynamic>> payload;
+  Map<String, dynamic> _decode(http.Response response) {
+    Map<String, dynamic> payload;
 
     try {
       final decoded = jsonDecode(response.body);
-      if (decoded is <Map<String, dynamic>>) {
+      if (decoded is Map<String, dynamic>) {
         payload = decoded;
       } else {
-        payload = <Map<String, dynamic>>{'data': decoded};
+        payload = <String, dynamic>{'data': decoded};
       }
     } catch (_) {
-      payload = <Map<String, dynamic>>{
+      payload = <String, dynamic>{
         'message': response.body.isNotEmpty
             ? response.body
             : 'Respons server tidak valid',
