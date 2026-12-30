@@ -79,7 +79,124 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
           initialLocation: (row['location'] ?? 'Taman Suropati').toString(),
         ),
       ),
-    ).then((_) => _loadActiveRefill());
+    ).then((_) => _afterRefillTrack());
+  }
+
+  Map<String, int>? _cartAvailable;
+  bool _cartLoading = false;
+  int _cartVersion = 0;
+
+  String _remainingLabel(String product) {
+    if (_cartLoading) return 'Memuat stok...';
+    final stock = _cartAvailable;
+    if (stock == null) return 'Stok tidak tersedia';
+    final qty = stock[product.trim().toLowerCase()];
+    return qty == null ? 'Belum ada saldo' : 'Tersisa $qty';
+  }
+
+  Future<void> _reloadCartStock() async {
+    if (!mounted || _mode == 0) return;
+    final version = ++_cartVersion;
+    setState(() {
+      _cartAvailable = null;
+      _cartLoading = true;
+    });
+
+    final api = ApiClient();
+    final session = SessionStorage();
+    try {
+      final token = await session.readValidToken();
+      if (token == null) throw StateError('Sesi Rider habis.');
+
+      final result = await api.get('/inventory/my-assignments', token: token);
+      final data = result['data'];
+      final assignments = data is Map ? data['riderAssignments'] : null;
+      if (assignments is! List || assignments.length != 1 ||
+          assignments.single is! Map) {
+        throw StateError('Perlu satu penugasan gerobak aktif.');
+      }
+
+      final cart = assignments.single['pushcart'];
+      final location = cart is Map ? cart['inventoryLocation'] : null;
+      final id = location is Map ? location['id'] : null;
+      if (id is! String || id.trim().isEmpty) {
+        throw StateError('Lokasi gerobak belum tersedia.');
+      }
+
+      final response = await api.get(
+        '/inventory/balances?locationId=${Uri.encodeQueryComponent(id)}&limit=200',
+        token: token,
+      );
+      final rows = response['data'];
+      if (rows is! List || rows.length >= 200) {
+        throw StateError('Daftar saldo tidak lengkap.');
+      }
+
+      final totals = <String, int>{};
+      final products = <String, String>{};
+      final seen = <String>{};
+      final now = DateTime.now().toUtc();
+
+      for (final row in rows) {
+        if (row is! Map || row['locationId'] != id || row['bucket'] is! String) {
+          throw StateError('Lokasi saldo tidak sesuai gerobak.');
+        }
+        if (row['bucket'] != 'AVAILABLE') continue;
+
+        final batch = row['batch'];
+        final product = batch is Map ? batch['product'] : null;
+        if (batch is! Map || product is! Map) {
+          throw const FormatException('Data batch tidak lengkap.');
+        }
+
+        final expiry = batch['expiresAt'];
+        if (expiry != null) {
+          final date = DateTime.tryParse(expiry.toString());
+          if (date == null) throw const FormatException('Tanggal batch invalid.');
+          if (date.toUtc().isBefore(now)) continue;
+        }
+
+        final balanceId = row['id'];
+        final productId = product['id'];
+        final name = product['name'];
+        final physical = row['quantityOnHand'];
+        final held = row['quantityHeld'];
+        if (balanceId is! String || balanceId.isEmpty || !seen.add(balanceId) ||
+            productId is! String || productId.isEmpty ||
+            name is! String || name.trim().isEmpty ||
+            physical is! int || held is! int || held < 0 || physical < held) {
+          throw StateError('Saldo gerobak tidak valid.');
+        }
+
+        final key = name.trim().toLowerCase();
+        if (products.putIfAbsent(key, () => productId) != productId) {
+          throw StateError('Nama produk ganda. Periksa katalog.');
+        }
+        totals[key] = (totals[key] ?? 0) + physical - held;
+      }
+
+      final current = await session.readValidToken();
+      if (!mounted || version != _cartVersion) return;
+      if (current != token) throw StateError('Sesi Rider berubah.');
+      setState(() => _cartAvailable = totals);
+    } catch (error) {
+      if (!mounted || version != _cartVersion || _mode == 0) return;
+      final message = error is StateError
+          ? error.message
+          : 'Gagal muat stok. Buka ulang form untuk mencoba lagi.';
+      snack(context, message);
+    } finally {
+      api.close();
+      if (mounted && version == _cartVersion) {
+        setState(() => _cartLoading = false);
+      }
+    }
+  }
+
+  void _afterRefillTrack() {
+    if (!mounted) return;
+    unawaited(_loadActiveRefill());
+    if (_mode != 0) unawaited(_reloadCartStock());
   }
 
   void _start(int mode) {
@@ -92,6 +209,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
       _sent = false;
       _qty = {for (final m in riderMenu) m.name: mode == 1 ? 3 : 15};
     });
+    unawaited(_reloadCartStock());
   }
 
   int get _total => riderMenu.fold(0, (a, m) => a + m.price * _qty[m.name]!);
@@ -163,7 +281,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
                   initialLocation: (created['location'] ?? 'Taman Suropati').toString(),
                 ),
               ),
-            ).then((_) => _loadActiveRefill());
+            ).then((_) => _afterRefillTrack());
           },
         );
       } else {
@@ -219,7 +337,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
           for (final m in riderMenu)
             MenuQtyRow(
                 menu: m,
-                sub: 'Tersisa ${RiderState.instance.sisa(m.name)}',
+                sub: _remainingLabel(m.name),
                 qty: _qty[m.name]!,
                 onChanged: (v) => setState(() => _qty[m.name] = v)),
           Row(children: [
