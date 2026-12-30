@@ -7,10 +7,14 @@ class ApiClient {
 
   final http.Client _client;
 
-  Uri _uri(String path, [Map<String, String>? query]) {
+  Uri _uri(String path, [<Map<String, String>>? query]) {
     final normalized = path.startsWith('/') ? path : '/$path';
-    const base = String.fromEnvironment('API_BASE_URL', defaultValue: 'http://127.0.0.1:3000/api/v1');
-    final cleanBase = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
+    const base = String.fromEnvironment(
+      'API_BASE_URL',
+      defaultValue: 'http://127.0.0.1:3000/api/v1',
+    );
+    final cleanBase =
+        base.endsWith('/') ? base.substring(0, base.length - 1) : base;
     final parsed = Uri.parse('$cleanBase$normalized');
     if (query == null || query.isEmpty) return parsed;
     return parsed.replace(queryParameters: {
@@ -22,49 +26,38 @@ class ApiClient {
   Future<Map<String, dynamic>> get(
     String path, {
     String? token,
-    Map<String, String>? query,
+    <Map<String, String>>? query,
   }) async {
     final response = await _client
         .get(
           _uri(path, query),
-          headers:   <Map<String, String>> _headers(
-    String? token, {
-    <Map<String, String>>? extraHeaders,
-  }) => {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-        if (extraHeaders != null) ...extraHeaders,
-      };
-
-_decode(response);
-  }
-
-  Future<Map<String, dynamic>> post(
-    String path, {
-    
-    
-    Map<String, dynamic>? body,
-    String? token,
-    Map<String, String>? extraHeaders,
-    Map<String, String>? extraHeaders,
-    Map<String, String>? extraHeaders,
-    <Map<String, String>>? extraHeaders,
-  }) async {
-    final response = await _client
-        .post(
-          _uri(path),
-          headers: _headers(token, extraHeaders: extraHeaders),
-          body: jsonEncode(body ?? <String, dynamic>{}),
+          headers: _headers(token),
         )
         .timeout(const Duration(seconds: 15));
 
     return _decode(response);
   }
 
-  Map<String, String> _headers(
+  Future<Map<String, dynamic>> post(
+    String path, {
+    <Map<String, dynamic>>? body,
+    String? token,
+    <Map<String, String>>? extraHeaders,
+  }) async {
+    final response = await _client
+        .post(
+          _uri(path),
+          headers: _headers(token, extraHeaders: extraHeaders),
+          body: jsonEncode(body ?? <Map<String, dynamic>>{}),
+        )
+        .timeout(const Duration(seconds: 15));
+
+    return _decode(response);
+  }
+
+  <Map<String, String>> _headers(
     String? token, {
-    Map<String, String>? extraHeaders,
+    <Map<String, String>>? extraHeaders,
   }) => {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
@@ -72,24 +65,27 @@ _decode(response);
         if (extraHeaders != null) ...extraHeaders,
       };
 
-  Map<String, dynamic> _decode(http.Response response) {
-    Map<String, dynamic> payload;
+  <Map<String, dynamic>> _decode(http.Response response) {
+    <Map<String, dynamic>> payload;
 
     try {
       final decoded = jsonDecode(response.body);
-      if (decoded is Map<String, dynamic>) {
+      if (decoded is <Map<String, dynamic>>) {
         payload = decoded;
       } else {
-        payload = <String, dynamic>{'data': decoded};
+        payload = <Map<String, dynamic>>{'data': decoded};
       }
     } catch (_) {
-      payload = <String, dynamic>{
-        'message': response.body.isNotEmpty ? response.body : 'Respons server tidak valid',
+      payload = <Map<String, dynamic>>{
+        'message': response.body.isNotEmpty
+            ? response.body
+            : 'Respons server tidak valid',
       };
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final msg = payload['message'] ?? payload['error'] ?? 'HTTP ${response.statusCode}';
+      final msg =
+          payload['message'] ?? payload['error'] ?? 'HTTP ${response.statusCode}';
       throw Exception(msg.toString());
     }
 
