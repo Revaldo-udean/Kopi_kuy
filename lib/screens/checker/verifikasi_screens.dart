@@ -803,8 +803,10 @@ class _RefillBodyState extends State<_RefillBody> {
         final summary = '${summaryParts.join(', ')} · $totalCups cup · $tLabel';
         final uiStatus = rawSt == 'PENDING'
             ? 'menunggu'
-            : (rawSt == 'DISPATCHED' || rawSt == 'RECEIVED')
-                ? 'diantar'
+            : rawSt == 'APPROVED'
+                ? 'diproses'
+                : (rawSt == 'DISPATCHED' || rawSt == 'RECEIVED')
+                    ? 'diantar'
                 : rawSt == 'REJECTED'
                     ? 'ditolak'
                     : 'selesai';
@@ -873,7 +875,10 @@ class _RefillBodyState extends State<_RefillBody> {
   Widget build(BuildContext context) {
     final w = _items.where((x) => x.rawStatus == 'PENDING').toList();
     final d = _items
-        .where((x) => x.rawStatus == 'DISPATCHED' || x.rawStatus == 'RECEIVED')
+        .where((x) =>
+            x.rawStatus == 'APPROVED' ||
+            x.rawStatus == 'DISPATCHED' ||
+            x.rawStatus == 'RECEIVED')
         .toList();
     final f = _items
         .where((x) => x.rawStatus == 'COMPLETED' || x.rawStatus == 'REJECTED')
@@ -940,6 +945,10 @@ class _RefillBodyState extends State<_RefillBody> {
               ),
               if (item.rawStatus == 'PENDING')
                 const Tag('Menunggu',
+                    color: AppColors.amberDark,
+                    bg: Color(0xFFFBEBD0)),
+              if (item.rawStatus == 'APPROVED')
+                const Tag('Persetujuan diproses',
                     color: AppColors.amberDark,
                     bg: Color(0xFFFBEBD0)),
               if (item.rawStatus == 'DISPATCHED')

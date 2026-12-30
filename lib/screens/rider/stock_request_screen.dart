@@ -104,7 +104,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
       for (final row in data) {
         if (row is Map && row['kind'] == 'REFILL') {
           final st = (row['status'] ?? '').toString();
-          if (st == 'DISPATCHED' || st == 'PENDING' || st == 'RECEIVED') {
+          if (st == 'APPROVED' || st == 'DISPATCHED' || st == 'PENDING' || st == 'RECEIVED') {
             found = Map<String, dynamic>.from(row);
             break;
           }
@@ -665,7 +665,7 @@ class _RefillTrackScreenState extends State<RefillTrackScreen> {
     }
     final next = row['status'];
     if (next is! String ||
-        !const ['PENDING', 'DISPATCHED', 'RECEIVED', 'COMPLETED', 'REJECTED']
+        !const ['PENDING', 'APPROVED', 'DISPATCHED', 'RECEIVED', 'COMPLETED', 'REJECTED']
             .contains(next)) {
       return;
     }
@@ -731,6 +731,8 @@ class _RefillTrackScreenState extends State<RefillTrackScreen> {
         return 'Mengecek penerimaan. Jangan kirim ulang dulu.';
       case 'PENDING':
         return 'Menunggu persetujuan Checker...';
+      case 'APPROVED':
+        return 'Disetujui Checker. Transfer sedang diproses.';
       case 'DISPATCHED':
         return _refCode != null
             ? 'Sedang diantar ($_refCode) — geser jika diterima!'
