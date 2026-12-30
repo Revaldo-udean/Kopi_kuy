@@ -1,16 +1,126 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../core/routes/app_routes.dart';
+import '../../core/services/api_client.dart';
 import '../../core/theme/app_colors.dart';
+import '../../models/menu_item.dart';
+import '../../services/kuy_bareng_service.dart';
 import '../../widgets/flow_header.dart';
 
 /// Ruang Kuy Bareng!: kode ruang + daftar anggota.
-class RoomScreen extends StatelessWidget {
+class RoomScreen extends StatefulWidget {
   const RoomScreen({super.key});
 
   @override
+  State<RoomScreen> createState() => _RoomScreenState();
+}
+
+class _RoomScreenState extends State<RoomScreen> {
+  KuyBarengRoomData? _remoteRoom;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRoom();
+  }
+
+  Future<void> _loadRoom() async {
+    setState(() => _loading = true);
+    final api = ApiClient();
+    try {
+      final svc = KuyBarengService(api);
+      final code = KuyBarengService.activeRoomCode;
+      final room = (code != null && code.isNotEmpty)
+          ? await svc.getRoom(code)
+          : await svc.createRoom(pointName: 'Lobi Gedung B · Riders 503', gerobakNo: '503');
+      if (!mounted) return;
+      setState(() => _remoteRoom = room);
+    } catch (_) {
+    } finally {
+      api.close();
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _showJoinDialog() async {
+    final ctrl = TextEditingController(text: KuyBarengService.activeRoomCode ?? '');
+    final entered = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Gabung Ruang Kuy Bareng'),
+        content: TextField(
+          controller: ctrl,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(hintText: 'Masukkan kode ruang (mis. KUY7Q2)'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim().toUpperCase()),
+            child: const Text('Gabung'),
+          ),
+        ],
+      ),
+    );
+    if (entered == null || entered.isEmpty || !mounted) return;
+
+    final api = ApiClient();
+    try {
+      final room = await KuyBarengService(api).joinRoom(entered);
+      if (!mounted) return;
+      if (room != null) {
+        setState(() => _remoteRoom = room);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Bergabung ke ruang ${room.roomCode}')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal gabung ruang: $e')),
+        );
+      }
+    } finally {
+      api.close();
+    }
+  }
+
+  Future<void> _addSampleItem() async {
+    final code = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? 'KUY7Q2';
+    final sku = menuItems.isNotEmpty ? menuItems.first.effectiveSku : 'KOPI-SUSU';
+    final api = ApiClient();
+    try {
+      final room = await KuyBarengService(api).addItem(code: code, sku: sku, qty: 1);
+      if (!mounted) return;
+      if (room != null) {
+        setState(() => _remoteRoom = room);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('1 item ditambahkan ke bagianmu')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal menambah item: $e')),
+        );
+      }
+    } finally {
+      api.close();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final code = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? 'KUY7Q2';
+    final pointText = _remoteRoom != null
+        ? '${_remoteRoom!.pointName} · Riders ${_remoteRoom!.gerobakNo ?? '503'}'
+        : 'Lobi Gedung B · Riders 503';
+    final remoteMembers = _remoteRoom?.members;
+
     return Scaffold(
       backgroundColor: AppColors.yellow,
       body: Container(
@@ -34,28 +144,37 @@ class RoomScreen extends StatelessWidget {
                           const Icon(Icons.arrow_back, color: AppColors.white),
                     ),
                     const SizedBox(width: 14),
-                    const Text('Ruang Kuy Bareng!',
-                        style: TextStyle(
-                            color: AppColors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700)),
+                    const Expanded(
+                      child: Text('Ruang Kuy Bareng!',
+                          style: TextStyle(
+                              color: AppColors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                    TextButton(
+                      onPressed: _showJoinDialog,
+                      child: const Text('Gabung Kode',
+                          style: TextStyle(
+                              color: AppColors.white,
+                              fontWeight: FontWeight.w700)),
+                    ),
                   ],
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
                 child: Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Kode ruang',
+                          const Text('Kode ruang',
                               style: TextStyle(
                                   color: Color(0xCCFFFFFF), fontSize: 13)),
-                          SizedBox(height: 2),
-                          Text('KUY7Q2',
-                              style: TextStyle(
+                          const SizedBox(height: 2),
+                          Text(code,
+                              style: const TextStyle(
                                   color: AppColors.white,
                                   fontSize: 34,
                                   letterSpacing: 3,
@@ -63,28 +182,31 @@ class RoomScreen extends StatelessWidget {
                         ],
                       ),
                     ),
+                    _roundIcon(Icons.add_shopping_cart_outlined, const Color(0x33FFFFFF),
+                        _addSampleItem),
+                    const SizedBox(width: 10),
                     _roundIcon(Icons.copy_outlined, const Color(0x33FFFFFF),
-                        () => _copy(context, 'KUY7Q2', 'Kode ruang disalin')),
+                        () => _copy(context, code, 'Kode ruang disalin')),
                     const SizedBox(width: 10),
                     _roundIcon(Icons.share_outlined, AppColors.amber,
                         () => _copy(
                             context,
-                            'Yuk gabung Kuy Bareng! Pakai kode ruang KUY7Q2 di aplikasi Kopi Kuy.',
+                            'Yuk gabung Kuy Bareng! Pakai kode ruang $code di aplikasi Kopi Kuy.',
                             'Ajakan disalin, tempel ke chat temanmu')),
                   ],
                 ),
               ),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 10, 20, 0),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Row(
                     children: [
-                      Icon(Icons.location_on_outlined,
+                      const Icon(Icons.location_on_outlined,
                           size: 15, color: Color(0xDDFFFFFF)),
-                      SizedBox(width: 4),
-                      Text('Lobi Gedung B · Riders 503',
-                          style: TextStyle(
+                      const SizedBox(width: 4),
+                      Text(pointText,
+                          style: const TextStyle(
                               color: Color(0xDDFFFFFF), fontSize: 13)),
                     ],
                   ),
@@ -110,110 +232,64 @@ class RoomScreen extends StatelessWidget {
                         ),
                         child: Column(
                           children: [
-                            const Row(
+                            Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text('Anggota',
+                                const Text('Anggota',
                                     style: TextStyle(
                                         fontSize: 18,
                                         fontWeight: FontWeight.w800,
                                         color: AppColors.coffeeDark)),
-                                Text('4 / 10 orang',
-                                    style: TextStyle(
-                                        fontSize: 13,
-                                        color: AppColors.textBrown)),
+                                Text(
+                                  _loading
+                                      ? 'Memuat...'
+                                      : remoteMembers != null
+                                          ? '${remoteMembers.length} / 10 orang'
+                                          : '4 / 10 orang',
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.textBrown),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 14),
-                            _member(
-                                'R',
-                                'Raehan (kamu)',
-                                'Aren Latte x1',
-                                AppColors.amber,
-                                'Siap',
-                                true),
-                            _member('F', 'Faiz', 'Kopi Susu x2',
-                                const Color(0xFF5A3522), 'Siap', true),
-                            _member('V', 'Revaldo', 'Sedang memilih menu...',
-                                AppColors.green, 'Memilih', false),
-                            _member(
-                                'L',
-                                'Lutfi',
-                                'Ice Chocolate x1, Matcha Latte x1',
-                                const Color(0xFF6B4FC8),
-                                'Siap',
-                                true),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                            color: AppColors.dangerBg,
-                            borderRadius: BorderRadius.circular(16)),
-                        child: const Row(
-                          children: [
-                            Icon(Icons.warning_amber_rounded,
-                                color: AppColors.danger, size: 20),
-                            SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                  'Ice Tea Selasih habis. Anggota yang memilihnya diminta memilih ulang.',
-                                  style: TextStyle(
-                                      fontSize: 13, color: AppColors.danger)),
-                            ),
+                            if (remoteMembers != null && remoteMembers.isNotEmpty)
+                              for (final m in remoteMembers)
+                                _member(
+                                  m.displayName.isNotEmpty
+                                      ? m.displayName[0].toUpperCase()
+                                      : 'P',
+                                  m.displayName,
+                                  m.itemsSummary,
+                                  m.isHost ? AppColors.amber : AppColors.green,
+                                  m.items.isNotEmpty ? 'Siap' : 'Memilih',
+                                  m.items.isNotEmpty,
+                                )
+                            else ...[
+                              _member(
+                                  'R',
+                                  'Raehan (kamu)',
+                                  'Aren Latte x1',
+                                  AppColors.amber,
+                                  'Siap',
+                                  true),
+                              _member('F', 'Faiz', 'Kopi Susu x2',
+                                  const Color(0xFF5A3522), 'Siap', true),
+                              _member('V', 'Revaldo', 'Sedang memilih menu...',
+                                  AppColors.green, 'Memilih', false),
+                              _member(
+                                  'L',
+                                  'Lutfi',
+                                  'Ice Chocolate x1, Matcha Latte x1',
+                                  const Color(0xFF6B4FC8),
+                                  'Siap',
+                                  true),
+                            ],
                           ],
                         ),
                       ),
                     ],
                   ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 5,
-                      child: ElevatedButton(
-                        onPressed: () =>
-                            Navigator.pushNamed(context, AppRoutes.menu),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.white,
-                          foregroundColor: AppColors.coffeeDark,
-                          minimumSize: const Size.fromHeight(56),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20)),
-                          padding: EdgeInsets.zero,
-                          textStyle: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w800),
-                        ),
-                        child: const Text('Pilih Menuku'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 6,
-                      child: ElevatedButton.icon(
-                        onPressed: () =>
-                            Navigator.pushNamed(context, AppRoutes.split),
-                        icon: const Icon(Icons.lock_outline, size: 18),
-                        label: const Text('Kunci dan Hitung'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.coffeeDark,
-                          foregroundColor: AppColors.white,
-                          minimumSize: const Size.fromHeight(56),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20)),
-                          textStyle: const TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
               ),
             ],

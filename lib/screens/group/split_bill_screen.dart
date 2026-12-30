@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/routes/app_routes.dart';
+import '../../core/services/api_client.dart';
+import '../../services/kuy_bareng_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/cart.dart';
 import '../../models/menu_item.dart';
@@ -76,11 +78,52 @@ class _Timer extends StatelessWidget {
 }
 
 /// Tagihan Patungan: siapa sudah/belum bayar + tombol bayar bagianku.
-class SplitBillScreen extends StatelessWidget {
+class SplitBillScreen extends StatefulWidget {
   const SplitBillScreen({super.key});
 
   @override
+  State<SplitBillScreen> createState() => _SplitBillScreenState();
+}
+
+class _SplitBillScreenState extends State<SplitBillScreen> {
+  KuyBarengRoomData? _remoteRoom;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRoom();
+  }
+
+  Future<void> _loadRoom() async {
+    final code = KuyBarengService.activeRoomCode;
+    if (code == null || code.isEmpty) return;
+    final api = ApiClient();
+    try {
+      final room = await KuyBarengService(api).getRoom(code);
+      if (!mounted || room == null) return;
+      setState(() => _remoteRoom = room);
+    } catch (_) {
+    } finally {
+      api.close();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final displayCode = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? 'KUY7Q2';
+    final activeMembers = _remoteRoom != null && _remoteRoom!.members.isNotEmpty
+        ? _remoteRoom!.members
+            .map((m) => _Member(
+                  m.displayName.isNotEmpty ? m.displayName[0].toUpperCase() : 'P',
+                  m.displayName,
+                  m.subtotal,
+                  m.isHost ? AppColors.amber : AppColors.green,
+                  m.paid,
+                  host: m.isHost,
+                ))
+            .toList(growable: false)
+        : _members;
+    final totalRoom = _remoteRoom != null ? rupiah(_remoteRoom!.totalAmount) : 'Rp93.000';
     return Scaffold(
       backgroundColor: AppColors.yellow,
       body: Column(
@@ -115,7 +158,7 @@ class SplitBillScreen extends StatelessWidget {
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
                               color: AppColors.coffeeDark)),
-                      Text('Ruang KUY7Q2 · terkunci',
+                      Text('Ruang \$displayCode · rekap patungan',
                           style: TextStyle(
                               fontSize: 12.5, color: AppColors.textBrown)),
                     ],
@@ -143,15 +186,15 @@ class SplitBillScreen extends StatelessWidget {
                   ),
                   child: Column(
                     children: [
-                      for (final m in _members) _row(m),
+                      for (final m in activeMembers) _row(m),
                       const Divider(color: Color(0xFFF0E2C8)),
-                      const Row(
+                      Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text('Total ruang',
                               style: TextStyle(
                                   fontSize: 14, color: AppColors.textBrown)),
-                          Text('Rp93.000',
+                          Text(totalRoom,
                               style: TextStyle(
                                   fontSize: 22,
                                   fontWeight: FontWeight.w900,
