@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/services/api_client.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/auth_coordinator.dart';
+import '../../core/services/customer_auth_service.dart';
 import '../../core/services/session_storage.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
@@ -25,6 +26,8 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _api = ApiClient();
+  late final CustomerAuthService _customerAuth = CustomerAuthService(_api);
+  final _customerStorage = CustomerSessionStorage();
   late final AuthCoordinator _auth = AuthCoordinator(
     auth: AuthService(_api),
     storage: SessionStorage(),
@@ -67,9 +70,34 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     if (_isCustomer) {
-      // Customer authentication is not integrated yet.
-      mainTab.value = 0;
-      Navigator.pushReplacementNamed(context, AppRoutes.home);
+      setState(() => _loginLoading = true);
+      try {
+        final result = await _customerAuth.login(
+          identifier: _id.text.trim(),
+          password: _password.text,
+        );
+        await _customerStorage.saveSession(result);
+        if (!mounted) return;
+        mainTab.value = 0;
+        Navigator.pushReplacementNamed(context, AppRoutes.home);
+      } on ApiException catch (error) {
+        if (!mounted) return;
+        snack(
+          context,
+          error.statusCode == 401
+              ? 'Email/HP atau kata sandi salah'
+              : (error.statusCode == 400
+                  ? 'Format email atau nomor HP tidak valid'
+                  : 'Login gagal. Silakan coba lagi.'),
+        );
+      } catch (_) {
+        if (!mounted) return;
+        snack(context, 'Tidak dapat masuk. Periksa koneksi atau akun.');
+      } finally {
+        if (mounted) {
+          setState(() => _loginLoading = false);
+        }
+      }
       return;
     }
 

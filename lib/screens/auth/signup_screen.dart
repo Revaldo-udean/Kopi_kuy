@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../core/services/api_client.dart';
+import '../../core/services/customer_auth_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/routes/app_routes.dart';
 import '../../models/user.dart';
@@ -23,6 +25,10 @@ class _SignupScreenState extends State<SignupScreen> {
   final _phone = TextEditingController();
   final _pass = TextEditingController();
   final _confirm = TextEditingController();
+  final _api = ApiClient();
+  late final CustomerAuthService _customerAuth = CustomerAuthService(_api);
+  final _customerStorage = CustomerSessionStorage();
+  bool _loading = false;
 
   @override
   void dispose() {
@@ -30,10 +36,12 @@ class _SignupScreenState extends State<SignupScreen> {
     _phone.dispose();
     _pass.dispose();
     _confirm.dispose();
+    _api.close();
     super.dispose();
   }
 
-  void _signUp() {
+  Future<void> _signUp() async {
+    if (_loading) return;
     final email = _email.text.trim();
     if (!email.contains('@') || !email.contains('.')) {
       snack(context, 'Masukkan email yang valid');
@@ -51,13 +59,39 @@ class _SignupScreenState extends State<SignupScreen> {
       snack(context, 'Konfirmasi kata sandi tidak sama');
       return;
     }
-    final local = email.split('@').first;
-    UserProfile.instance.update(
-      newName: local.isEmpty ? null : local[0].toUpperCase() + local.substring(1),
-      newPhone: _phone.text,
-    );
-    snack(context, 'Akun berhasil dibuat, silakan masuk');
-    Navigator.pushReplacementNamed(context, AppRoutes.login);
+    setState(() => _loading = true);
+    try {
+      final result = await _customerAuth.register(
+        email: email,
+        phone: _phone.text.trim(),
+        password: _pass.text,
+      );
+      await _customerStorage.saveSession(result);
+      UserProfile.instance.update(
+        newName: result.customer.fullName,
+        newPhone: result.customer.phone,
+      );
+      if (!mounted) return;
+      snack(context, 'Akun berhasil dibuat, silakan masuk');
+      Navigator.pushReplacementNamed(context, AppRoutes.login);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      snack(
+        context,
+        error.statusCode == 409
+            ? 'Email atau nomor HP sudah terdaftar'
+            : (error.statusCode == 400
+                ? 'Periksa kembali format email, HP, atau password'
+                : 'Registrasi gagal. Silakan coba lagi.'),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      snack(context, 'Tidak dapat mendaftar. Periksa koneksi.');
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   @override
