@@ -27,6 +27,7 @@ typedef _OrderScope = ({
 
 class _StockRequestScreenState extends State<StockRequestScreen> {
   _OrderScope? _draftScope;
+  _OrderScope? _initialOrderScope;
 
   Future<_OrderScope> _readOrderScope(ApiClient api, String token) async {
     final me = (await api.get('/auth/me', token: token))['data'];
@@ -61,8 +62,10 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
   Future<void> _verifyOrderScope(String token) async {
     final expected = _draftScope;
     final version = _cartVersion;
-    if (expected == null) {
-      throw StateError('Penugasan belum terbaca. Muat ulang stok dulu.');
+    if (expected == null || expected != _initialOrderScope) {
+      throw StateError(
+        'Penugasan belum terkonfirmasi. Buka ulang form sebelum mengirim.',
+      );
     }
     final api = ApiClient();
     try {
@@ -171,6 +174,13 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
       final liveToken = await session.readValidToken();
       if (!mounted || version != _cartVersion || _mode == 0) return;
       if (liveToken != token) throw StateError('Sesi Rider berubah.');
+      final initial = _initialOrderScope;
+      if (initial != null && initial != scope) {
+        throw StateError(
+          'Penugasan berubah. Kembali dan buka form baru untuk gerobak aktif.',
+        );
+      }
+      _initialOrderScope ??= scope;
       _draftScope = scope;
       final id = scope.locationId;
       final response = await api.get(
@@ -254,6 +264,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
   Future<void> _copyYesterday() async {
     if (_mode != 2 || _copying || _submitting || _sent) return;
     final draft = _qty;
+    final copyVersion = _cartVersion;
     final before = Map<String, int>.of(draft);
     final api = ApiClient();
     final session = SessionStorage();
@@ -357,6 +368,13 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
         snack(context, 'Jumlah sudah lo edit. Isian manual dipertahankan.');
         return;
       }
+      if (!mounted || _mode != 2 || !identical(_qty, draft)) return;
+      if (_cartVersion != copyVersion || _draftScope == null ||
+          _draftScope != _initialOrderScope) {
+        throw StateError(
+          'Stok atau penugasan berubah. Pesanan tidak disalin.',
+        );
+      }
       setState(() => _qty = next);
       snack(context, 'Pesanan kemarin disalin. Cek jumlah sebelum kirim.');
     } catch (e) {
@@ -378,6 +396,8 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
     }
     setState(() {
       _mode = mode;
+      _initialOrderScope = null;
+      _draftScope = null;
       _deliveryPoint = '';
       _copying = false;
       _sent = false;
