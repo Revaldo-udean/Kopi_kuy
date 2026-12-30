@@ -849,8 +849,8 @@ class _RefillBodyState extends State<_RefillBody> {
 
   Future<void> _completeItem(_LiveRefillItem item) async {
     if (_busyId != null) return;
-    if (item.rawStatus == 'DISPATCHED') {
-      snack(context, 'Menunggu Rider mengonfirmasi terima di aplikasi Rider');
+    if (item.rawStatus != 'RECEIVED') {
+      snack(context, 'Refill belum dikonfirmasi diterima oleh Rider');
       return;
     }
     setState(() => _busyId = item.id);
