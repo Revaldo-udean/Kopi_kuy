@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../../models/refill_status_policy.dart';
 import '../../models/tomorrow_stock_policy.dart';
+import '../../models/tomorrow_response_parser.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -262,6 +263,7 @@ class _StockBodyState extends State<_StockBody> {
   Map<StockOrder, String> _reqIds = {};
   Map<String, int> _warehouseStock = {};
   Timer? _timer;
+  bool _tomorrowRequestInFlight = false;
 
   @override
   void initState() {
@@ -292,60 +294,54 @@ class _StockBodyState extends State<_StockBody> {
   }
 
   Future<void> _loadTomorrow({bool silent = false}) async {
-    if (!silent && mounted) setState(() => _loading = true);
+    if (_tomorrowRequestInFlight || !mounted) return;
+    _tomorrowRequestInFlight = true;
+    if (!silent) setState(() => _loading = true);
+
     try {
       final token = await SessionStorage().readValidToken();
       if (token == null) throw StateError('Sesi Checker tidak tersedia');
+
       final res = await ApiClient().get(
         '/inventory/refill-requests?kind=TOMORROW',
         token: token,
       );
-      final rawWh = res['warehouseStock'];
-      final wh = <String, int>{};
-      if (rawWh is Map) {
-        rawWh.forEach((k, v) {
-          wh[k.toString()] = int.tryParse(v.toString()) ?? 0;
-        });
-      }
-      final data = res['data'];
-      if (data is! List) throw StateError('Respons stok besok tidak valid');
+
+      final parsed = parseTomorrowResponse(res);
+      final wh = parsed.warehouseStock;
       final orders = <StockOrder>[];
       final ids = <StockOrder, String>{};
-      for (final row in data) {
-        if (row is! Map || row['kind'] != 'TOMORROW') continue;
-        final rawSt = (row['status'] ?? 'PENDING').toString();
-        final qtyMap = <String, int>{};
-        final rawItems = row['items'];
-        if (rawItems is List) {
-          for (final e in rawItems) {
-            if (e is Map) {
-              final name = (e['productName'] ?? '').toString();
-              final q = int.tryParse((e['quantity'] ?? '0').toString()) ?? 0;
-              if (name.isNotEmpty && q > 0) qtyMap[name] = q;
-            }
-          }
-        }
-        final uiStatus = rawSt == 'PENDING'
-            ? 'menunggu'
-            : rawSt == 'REJECTED'
-                ? 'ditolak'
-                : 'disetujui';
-        final hasShort = qtyMap.entries.any(
+
+      for (final row in parsed.rows) {
+        final uiStatus = switch (row.status) {
+          'PENDING' => 'menunggu',
+          'APPROVED' => 'disetujui',
+          'DISPATCHED' => 'dikirim',
+          'COMPLETED' => 'selesai',
+          'REJECTED' => 'ditolak',
+          _ => throw StateError('Status stok besok tidak dikenal'),
+        };
+
+        final hasShort = row.items.entries.any(
           (e) => e.value > (wh[e.key] ?? 0),
         );
+
         final order = StockOrder(
-          cart: (row['pushcartCode'] ?? 'CART').toString(),
-          rider: (row['riderName'] ?? 'Rider').toString(),
-          time: _fmtTime(row['createdAt']?.toString()),
-          qty: qtyMap,
+          cart: row.pushcartCode,
+          rider: row.riderName,
+          time: _fmtTime(row.createdAt),
+          qty: row.items,
           tag: hasShort ? 'Stok kurang' : 'Baru',
           status: uiStatus,
-          note: (row['note'] ?? '').toString(),
+          note: row.note,
         );
+
         orders.add(order);
-        ids[order] = row['id'].toString();
+        ids[order] = row.id;
       }
+
       if (!mounted) return;
+
       setState(() {
         _orders = orders;
         _reqIds = ids;
@@ -355,10 +351,16 @@ class _StockBodyState extends State<_StockBody> {
       });
     } catch (e) {
       if (!mounted) return;
+
       setState(() {
+        _orders = [];
+        _reqIds = {};
+        _warehouseStock = {};
         _error = e.toString();
         _loading = false;
       });
+    } finally {
+      _tomorrowRequestInFlight = false;
     }
   }
 
@@ -366,7 +368,7 @@ class _StockBodyState extends State<_StockBody> {
   Widget build(BuildContext context) {
     final s = CheckerState.instance;
     final waiting = _orders.where((o) => o.status == 'menunggu').toList();
-    final done = _orders.where((o) => o.status == 'disetujui').toList();
+    final done = _orders.where((o) => const {'disetujui', 'dikirim', 'selesai'}.contains(o.status)).toList();
     final all = _orders.where((o) => o.status != 'ditolak');
     final total = all.fold(0, (a, o) => a + o.total);
     final list = _tab == 0 ? waiting : done;
@@ -438,7 +440,7 @@ class _StockBodyState extends State<_StockBody> {
                         ? const Color(0xFFFDE7E4)
                         : const Color(0xFFFBEBD0))
               else
-                const Tag('Disetujui', color: checkerGreen, bg: Color(0xFFDDF3E7)),
+                Tag(o.status == 'dikirim' ? 'Dikirim' : o.status == 'selesai' ? 'Selesai' : 'Disetujui', color: checkerGreen, bg: const Color(0xFFDDF3E7)),
               const Icon(Icons.chevron_right, size: 18),
             ]),
           ),
@@ -642,9 +644,9 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
               onLeft: _reject,
               onRight: _approve)
         else
-          Tag(o.status == 'disetujui' ? 'Sudah disetujui' : 'Ditolak',
-              color: o.status == 'disetujui' ? checkerGreen : checkerRed,
-              bg: o.status == 'disetujui'
+          Tag(o.status == 'dikirim' ? 'Sudah dikirim' : o.status == 'selesai' ? 'Selesai' : o.status == 'disetujui' ? 'Sudah disetujui' : 'Ditolak',
+              color: o.status != 'ditolak' ? checkerGreen : checkerRed,
+              bg: o.status != 'ditolak'
                   ? const Color(0xFFDDF3E7)
                   : const Color(0xFFFDE7E4)),
       ]),
