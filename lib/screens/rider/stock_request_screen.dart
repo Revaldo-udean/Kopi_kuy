@@ -445,11 +445,22 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
     try {
       final token = await SessionStorage().readValidToken();
       if (token == null) throw StateError('Sesi Rider tidak tersedia');
+      final orderScope = _initialOrderScope;
+      final sendVersion = _cartVersion;
+      final sendMode = _mode;
       await _verifyOrderScope(token);
       if (!mounted) return;
+      if (orderScope == null || orderScope != _draftScope ||
+          orderScope != _initialOrderScope || sendVersion != _cartVersion ||
+          sendMode != _mode) {
+        throw StateError('Form berubah. Buka ulang sebelum mengirim.');
+      }
       final res = await ApiClient().post(
         '/inventory/refill-requests',
         body: {
+          'expectedAssignmentId': orderScope.assignmentId,
+          'expectedCartId': orderScope.cartId,
+          'expectedLocationId': orderScope.locationId,
           'kind': _mode == 1 ? 'REFILL' : 'TOMORROW',
           'items': items,
           'location': point,
@@ -498,6 +509,11 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
         _submitting = false;
         _slideKey++;
       });
+      if (e is ApiException && e.statusCode == 409 &&
+          e.message == 'RIDER_ASSIGNMENT_CHANGED') {
+        snack(context, 'Penugasan berubah. Pesanan tidak disimpan. Buka ulang form.');
+        return;
+      }
       snack(context, 'Gagal kirim permintaan: $e');
     }
   }
