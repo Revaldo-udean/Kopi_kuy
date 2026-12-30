@@ -296,45 +296,86 @@ class _RefillTrackScreenState extends State<RefillTrackScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _trackApi.close();
     super.dispose();
   }
 
-  Future<void> _poll() async {
-    if (widget.requestId == null) return;
-    try {
-      final token = await SessionStorage().readValidToken();
-      if (token == null) return;
-      final res = await ApiClient().get('/inventory/refill-requests', token: token);
-      final data = res['data'];
-      if (data is! List) return;
-      for (final row in data) {
-        if (row is Map && row['id'].toString() == widget.requestId) {
-          final nextQty = <String, int>{};
-          final rawItems = row['items'];
-          if (rawItems is List) {
-            for (final e in rawItems) {
-              if (e is Map) {
-                final name = (e['productName'] ?? '').toString();
-                final q = int.tryParse((e['quantity'] ?? '0').toString()) ?? 0;
-                if (name.isNotEmpty && q > 0) nextQty[name] = q;
-              }
-            }
-          }
-          if (!mounted) return;
-          setState(() {
-            _status = (row['status'] ?? _status).toString();
-            _refCode = row['referenceCode']?.toString();
-            _rejectReason = row['rejectReason']?.toString();
-            if (nextQty.isNotEmpty) _qty = nextQty;
-          });
-          break;
+  final ApiClient _trackApi = ApiClient();
+  bool _polling = false;
+  int _revision = 0;
+
+  bool get _finished => _status == 'COMPLETED' || _status == 'REJECTED';
+
+  void _applyRow(Map row) {
+    if (!mounted || row['id'] != widget.requestId || row['kind'] != 'REFILL') {
+      return;
+    }
+    final next = row['status'];
+    if (next is! String ||
+        !const ['PENDING', 'DISPATCHED', 'RECEIVED', 'COMPLETED', 'REJECTED']
+            .contains(next)) {
+      return;
+    }
+    if (_finished ||
+        (_status == 'RECEIVED' && next != 'COMPLETED') ||
+        (_status == 'DISPATCHED' && next == 'PENDING')) {
+      return;
+    }
+    final qty = <String, int>{};
+    final items = row['items'];
+    if (items is List) {
+      for (final item in items) {
+        if (item is! Map) continue;
+        final name = item['productName'];
+        final count = item['quantity'];
+        if (name is String && name.isNotEmpty && count is int && count > 0) {
+          qty[name] = (qty[name] ?? 0) + count;
         }
       }
-    } catch (_) {}
+    }
+    setState(() {
+      _status = next;
+      _refCode = row['referenceCode']?.toString() ?? _refCode;
+      _rejectReason = row['rejectReason']?.toString();
+      if (qty.isNotEmpty) _qty = qty;
+    });
+    if (_finished) _timer?.cancel();
+  }
+
+  Future<void> _poll() async {
+    if (!mounted || _polling || _receiving || _finished ||
+        widget.requestId == null) {
+      return;
+    }
+    _polling = true;
+    final revision = _revision;
+    try {
+      final token = await SessionStorage().readValidToken();
+      if (token == null || !mounted || revision != _revision) return;
+      final res = await _trackApi.get(
+        '/inventory/refill-requests?kind=REFILL',
+        token: token,
+      );
+      if (!mounted || revision != _revision || _receiving) return;
+      final rows = res['data'];
+      if (rows is! List) return;
+      for (final row in rows) {
+        if (row is Map && row['id'] == widget.requestId) {
+          _applyRow(row);
+          return;
+        }
+      }
+    } catch (_) {
+      // Keep the last known state. A failed GET never confirms receipt.
+    } finally {
+      _polling = false;
+    }
   }
 
   String _statusLabel() {
     switch (_status) {
+      case 'CHECKING':
+        return 'Mengecek penerimaan. Jangan kirim ulang dulu.';
       case 'PENDING':
         return 'Menunggu persetujuan Checker...';
       case 'DISPATCHED':
@@ -356,46 +397,58 @@ class _RefillTrackScreenState extends State<RefillTrackScreen> {
 
   Future<void> _confirmReceive() async {
     if (_receiving) return;
-    if (widget.requestId == null) {
-      RiderState.instance.refill(_qty);
-      showRiderSuccess(context, 'Stok sudah ditambahkan!',
-          onButton: () => goRiderTab(context, 0));
-      return;
-    }
-    if (_status != 'DISPATCHED') {
-      snack(
-        context,
-        _status == 'PENDING'
-            ? 'Belum disetujui Checker, tunggu sebentar ya'
-            : _statusLabel(),
-      );
+    final id = widget.requestId;
+    if (id == null || id.trim().isEmpty) {
+      snack(context, 'ID refill tidak tersedia. Buka ulang permintaan.');
       setState(() => _slideKey++);
       return;
     }
+    if (_status != 'DISPATCHED') {
+      snack(context, _statusLabel());
+      setState(() => _slideKey++);
+      return;
+    }
+
+    _revision++;
     setState(() => _receiving = true);
+    var submitted = false;
     try {
       final token = await SessionStorage().readValidToken();
-      if (token == null) throw StateError('Sesi Rider tidak tersedia');
-      await ApiClient().post(
-        '/inventory/refill-requests/${widget.requestId}/receive',
+      if (!mounted) return;
+      if (token == null) {
+        snack(context, 'Sesi Rider habis. Login ulang.');
+        return;
+      }
+      submitted = true;
+      final res = await _trackApi.post(
+        '/inventory/refill-requests/$id/receive',
         body: {},
         token: token,
       );
-      RiderState.instance.refill(_qty);
       if (!mounted) return;
-      setState(() {
-        _status = 'RECEIVED';
-        _receiving = false;
-      });
-      showRiderSuccess(context, 'Stok sudah ditambahkan!',
-          onButton: () => goRiderTab(context, 0));
-    } catch (e) {
+      final row = res['data'];
+      if (row is! Map || row['id'] != id || row['kind'] != 'REFILL' ||
+          (row['status'] != 'RECEIVED' && row['status'] != 'COMPLETED')) {
+        throw const FormatException('Konfirmasi refill tidak cocok');
+      }
+      _applyRow(row);
+      snack(context, _statusLabel());
+    } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _receiving = false;
-        _slideKey++;
-      });
-      snack(context, 'Gagal konfirmasi terima: $e');
+      if (submitted) {
+        setState(() => _status = 'CHECKING');
+        snack(context, 'Konfirmasi belum pasti. Mengecek status ke server.');
+      } else {
+        snack(context, 'Sesi tidak bisa dibaca. Coba login ulang.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _receiving = false;
+          _slideKey++;
+        });
+        if (_status == 'CHECKING') unawaited(_poll());
+      }
     }
   }
 
