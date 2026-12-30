@@ -28,7 +28,7 @@ class ApiClient {
     final response = await _client
         .get(
           _uri(path, query),
-          headers: _headers(token),
+          headers: _headers(token, extraHeaders: extraHeaders),
         )
         .timeout(const Duration(seconds: 15));
 
@@ -37,8 +37,10 @@ class ApiClient {
 
   Future> post(
     String path, {
+    
     Map<String, dynamic>? body,
     String? token,
+    Map<String, String>? extraHeaders,
     Map<String, String>? extraHeaders,
   }) async {
     final response = await _client
