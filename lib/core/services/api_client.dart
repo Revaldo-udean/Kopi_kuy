@@ -27,11 +27,17 @@ class ApiClient {
     final response = await _client
         .get(
           _uri(path, query),
-          headers: _headers(token),
-        )
-        .timeout(const Duration(seconds: 15));
+          headers:   <Map<String, String>> _headers(
+    String? token, {
+    <Map<String, String>>? extraHeaders,
+  }) => {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+        if (extraHeaders != null) ...extraHeaders,
+      };
 
-    return _decode(response);
+_decode(response);
   }
 
   Future<Map<String, dynamic>> post(
