@@ -399,22 +399,6 @@ class CheckerState extends ChangeNotifier {
     }
   }
 
-  void approveStock(StockOrder o) {
-    o.status = 'disetujui';
-    o.qty.forEach((k, v) {
-      warehouse[k] = ((warehouse[k] ?? 0) - v).clamp(0, 9999);
-    });
-    _tellRider(o.cart, 'Pesanan stok besok disetujui checker (${o.cups} cup).');
-    notifyListeners();
-  }
-
-  void rejectStock(StockOrder o, String reason) {
-    o.status = 'ditolak';
-    o.note = reason;
-    _tellRider(o.cart, 'Pesanan stok besok ditolak checker: $reason');
-    notifyListeners();
-  }
-
   void approveReport(DamageReport d) {
     d.status = 'disetujui';
     if (d.cart == RiderState.instance.cart) {

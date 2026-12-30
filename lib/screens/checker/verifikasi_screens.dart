@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../../models/refill_status_policy.dart';
+import '../../models/tomorrow_stock_policy.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -399,14 +400,18 @@ class _StockBodyState extends State<_StockBody> {
           padding: const EdgeInsets.only(bottom: 8),
           child: CCard(
             onTap: () async {
+              final requestId = _reqIds[o];
+              if (requestId == null || requestId.trim().isEmpty) {
+                snack(context, 'ID pesanan backend tidak tersedia.');
+                return;
+              }
               await Navigator.push(
                 context,
                 MaterialPageRoute(
                   builder: (_) => StockDetailScreen(
                     order: o,
-                    requestId: _reqIds[o],
-                    warehouseStock:
-                        _warehouseStock.isEmpty ? null : _warehouseStock,
+                    requestId: requestId,
+                    warehouseStock: _warehouseStock,
                   ),
                 ),
               );
@@ -500,12 +505,12 @@ class StockDetailScreen extends StatefulWidget {
   const StockDetailScreen({
     super.key,
     required this.order,
-    this.requestId,
-    this.warehouseStock,
+    required this.requestId,
+    required this.warehouseStock,
   });
   final StockOrder order;
-  final String? requestId;
-  final Map<String, int>? warehouseStock;
+  final String requestId;
+  final Map<String, int> warehouseStock;
 
   @override
   State<StockDetailScreen> createState() => _StockDetailScreenState();
@@ -513,8 +518,7 @@ class StockDetailScreen extends StatefulWidget {
 
 class _StockDetailScreenState extends State<StockDetailScreen> {
   late final Map<String, int> _requested = Map.of(widget.order.qty);
-  Map<String, int> get _warehouse =>
-      widget.warehouseStock ?? CheckerState.instance.warehouse;
+  Map<String, int> get _warehouse => widget.warehouseStock;
 
   late final Map<String, int> _qty = {
     for (final e in widget.order.qty.entries)
@@ -554,8 +558,7 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
     final r = await _askReason(context, 'Tolak pesanan?',
         ['Stok gudang kurang', 'Jumlah tidak wajar', 'Lainnya']);
     if (r == null || !mounted) return;
-    if (widget.requestId != null) {
-      try {
+    try {
         final token = await SessionStorage().readValidToken();
         if (token == null) throw StateError('Sesi Checker tidak tersedia');
         await ApiClient().post(
@@ -570,15 +573,13 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
         if (!mounted) return;
         snack(context, 'Gagal tolak pesanan: $e');
       }
-      return;
-    }
-    CheckerState.instance.rejectStock(widget.order, r);
-    snack(context, 'Pesanan ditolak, rider diberi peringatan');
-    Navigator.pop(context);
   }
 
   Future<void> _approve() async {
-    final o = widget.order;
+    if (!hasCompleteTomorrowWarehouseStock(_requested, _warehouse)) {
+      snack(context, 'Stok gudang backend tidak lengkap. Muat ulang pesanan.');
+      return;
+    }
     final selected = {
       for (final e in _qty.entries)
         if (e.value > 0) e.key: e.value
@@ -587,8 +588,7 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
       snack(context, 'Minimal 1 menu harus lebih dari 0');
       return;
     }
-    if (widget.requestId != null) {
-      try {
+    try {
         final token = await SessionStorage().readValidToken();
         if (token == null) throw StateError('Sesi Checker tidak tersedia');
         final items = [
@@ -606,21 +606,15 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
         await checkerSuccess(
           context,
           'Pesanan disetujui',
-          'Transfer $refCode disiapkan (PREPARED) di database.',
+          refCode.toString().trim().isEmpty
+              ? 'Persetujuan diproses oleh server.'
+              : 'Persetujuan diproses oleh server. Referensi: $refCode.',
         );
         if (mounted) Navigator.pop(context);
       } catch (e) {
         if (!mounted) return;
         snack(context, 'Gagal setujui pesanan: $e');
       }
-      return;
-    }
-    o.qty = Map.of(_qty);
-    o.note = _note.text.trim();
-    CheckerState.instance.approveStock(o);
-    await checkerSuccess(context, 'Pesanan disetujui',
-        'Rider ${o.cart} mendapat notifikasi. Status: Disiapkan');
-    if (mounted) Navigator.pop(context);
   }
 
   @override
