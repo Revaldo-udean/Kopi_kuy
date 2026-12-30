@@ -84,14 +84,29 @@ class CartScreen extends StatelessWidget {
                   onTap: (cart.isEmpty || _submitting.value)
                       ? null
                       : () async {
+                          if (_submitting.value) return;
                           _submitting.value = true;
                           final g = GerobakState.instance;
                           final channel =
                               g.antarKuy ? 'ANTAR_KUY' : 'PICKUP_OR_DIRECT';
 
-                          final token =
-                              await CustomerSessionStorage().readValidToken();
+                          String? token;
+                          try {
+                            token =
+                                await CustomerSessionStorage().readValidToken();
+                          } catch (e) {
+                            _submitting.value = false;
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content:
+                                    Text('Gagal membaca sesi customer: $e'),
+                              ),
+                            );
+                            return;
+                          }
                           if (token == null || token.isEmpty) {
+                            _submitting.value = false;
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -99,7 +114,6 @@ class CartScreen extends StatelessWidget {
                                     'Silakan login akun customer terlebih dahulu sebelum membuat pesanan.'),
                               ),
                             );
-                            _submitting.value = false;
                             return;
                           }
 
