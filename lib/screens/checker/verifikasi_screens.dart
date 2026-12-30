@@ -1053,7 +1053,9 @@ class _RefillDetailScreenState extends State<RefillDetailScreen> {
                   await checkerSuccess(
                     context,
                     'Refill Disetujui',
-                    'Transfer $refCode dikirim. Menunggu Rider terima.',
+                    refCode.toString().trim().isEmpty
+                        ? 'Persetujuan refill diproses oleh server.'
+                        : 'Persetujuan refill diproses oleh server. Referensi: $refCode.',
                   );
                   if (mounted) Navigator.pop(context);
                 } catch (e) {
