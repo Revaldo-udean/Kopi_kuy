@@ -9,6 +9,7 @@ class MenuItem {
     required this.stock,
     required this.colors,
     this.image,
+    this.sku,
   });
 
   final String name;
@@ -17,10 +18,62 @@ class MenuItem {
   final int stock; // 0 = habis
   final List<Color> colors; // warna gradasi (cadangan kalau gambar gagal dimuat)
   final String? image; // foto menu (assets/images/menu_*.jpg)
+  final String? sku;
 
   bool get soldOut => stock == 0;
   bool get almostOut => stock > 0 && stock <= 3;
+
+  String get effectiveSku {
+    final explicit = sku?.trim();
+    if (explicit != null && explicit.isNotEmpty) {
+      return explicit.toUpperCase();
+    }
+    return name
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^A-Z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+  }
 }
+
+final Map<String, int> _catalogPriceOverrides = <String, int>{};
+final Map<String, String> _catalogCategoryOverrides = <String, String>{};
+
+int effectiveMenuPrice(MenuItem item) =>
+    _catalogPriceOverrides[item.effectiveSku] ?? item.price;
+
+String effectiveMenuCategory(MenuItem item) =>
+    _catalogCategoryOverrides[item.effectiveSku] ?? item.category;
+
+void applyBackendMenuCatalog(List<Map<String, dynamic>> remoteItems) {
+  for (final row in remoteItems) {
+    final rawSku = (row['sku'] as String?)?.trim().toUpperCase();
+    final rawName = (row['name'] as String?)?.trim().toLowerCase();
+    final price = (row['price'] as num?)?.toInt();
+    final category = (row['category'] as String?)?.trim();
+
+    String? matchedSku;
+    if (rawSku != null && rawSku.isNotEmpty) {
+      matchedSku = rawSku;
+    } else if (rawName != null && rawName.isNotEmpty) {
+      for (final item in menuItems) {
+        if (item.name.toLowerCase() == rawName) {
+          matchedSku = item.effectiveSku;
+          break;
+        }
+      }
+    }
+
+    if (matchedSku != null) {
+      if (price != null && price > 0) {
+        _catalogPriceOverrides[matchedSku] = price;
+      }
+      if (category != null && category.isNotEmpty) {
+        _catalogCategoryOverrides[matchedSku] = category;
+      }
+    }
+  }
+}
+
 
 const menuItems = <MenuItem>[
   MenuItem(

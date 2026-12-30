@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/cart.dart';
+import '../../core/services/api_client.dart';
+import '../../core/services/customer_auth_service.dart';
 import '../../models/gerobak_state.dart';
+import '../../services/order_service.dart';
 import '../../models/menu_item.dart';
 import '../../widgets/coffee_image.dart';
 import '../../widgets/map_preview.dart';
@@ -79,10 +82,24 @@ class CartScreen extends StatelessWidget {
                 child: GestureDetector(
                   onTap: cart.isEmpty
                       ? null
-                      : () {
+                      : () async {
                           final g = GerobakState.instance;
+                          final channel = g.antarKuy ? 'ANTAR_KUY' : 'PICKUP_OR_DIRECT';
+                          final token = await CustomerSessionStorage().readValidToken();
+                          if (token != null) {
+                            final api = ApiClient();
+                            try {
+                              await OrderService(api).createOrderFromCart(
+                                cart: cart,
+                                channel: channel,
+                              );
+                            } catch (_) {
+                            } finally {
+                              api.close();
+                            }
+                          }
+                          if (!context.mounted) return;
                           if (g.antarKuy) {
-                            // Antar Kuy: pilih gerobak dulu (ada hitung mundur batal otomatis).
                             g.start();
                             Navigator.pushNamed(context, AppRoutes.pilihGerobak);
                           } else {
