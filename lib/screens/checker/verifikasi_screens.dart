@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../models/refill_status_policy.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -875,22 +876,19 @@ class _RefillBodyState extends State<_RefillBody> {
   Widget build(BuildContext context) {
     final w = _items.where((x) => x.rawStatus == 'PENDING').toList();
     final d = _items
-        .where((x) =>
-            x.rawStatus == 'APPROVED' ||
-            x.rawStatus == 'DISPATCHED' ||
-            x.rawStatus == 'RECEIVED')
+        .where((x) => isRefillProcessingStatus(x.rawStatus))
         .toList();
     final f = _items
         .where((x) => x.rawStatus == 'COMPLETED' || x.rawStatus == 'REJECTED')
         .toList();
     final list = [w, d, f][_tab];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _Seg(['Menunggu (${w.length})', 'Diantar (${d.length})', 'Selesai (${f.length})'],
+      _Seg(['Menunggu (${w.length})', 'Diproses (${d.length})', 'Selesai (${f.length})'],
           _tab, (i) => setState(() => _tab = i)),
       const SizedBox(height: 14),
       Row(children: [
         Expanded(
-            child: Text(['Menunggu', 'Sedang diantar', 'Selesai'][_tab],
+            child: Text(['Menunggu', 'Sedang diproses', 'Selesai'][_tab],
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800))),
         if (_tab == 0)
           const Text('Urut paling baru',
@@ -977,9 +975,9 @@ class _RefillBodyState extends State<_RefillBody> {
 }
 
 class RefillDetailScreen extends StatefulWidget {
-  const RefillDetailScreen({super.key, required this.req, this.requestId});
+  const RefillDetailScreen({super.key, required this.req, required this.requestId});
   final RefillReq req;
-  final String? requestId;
+  final String requestId;
 
   @override
   State<RefillDetailScreen> createState() => _RefillDetailScreenState();
@@ -1010,7 +1008,6 @@ class _RefillDetailScreenState extends State<RefillDetailScreen> {
             left: 'Tolak',
             right: 'Setujui Refill',
             onLeft: () async {
-              if (widget.requestId != null) {
                 try {
                   final token = await SessionStorage().readValidToken();
                   if (token == null) throw StateError('Sesi Checker tidak tersedia');
@@ -1026,11 +1023,7 @@ class _RefillDetailScreenState extends State<RefillDetailScreen> {
                   if (!mounted) return;
                   snack(context, 'Gagal tolak refill: $e');
                 }
-                return;
-              }
-              CheckerState.instance.rejectRefill(r);
-              snack(context, 'Refill ditolak');
-              Navigator.pop(context);
+
             },
             onRight: () async {
               final selected = {
@@ -1041,8 +1034,7 @@ class _RefillDetailScreenState extends State<RefillDetailScreen> {
                 snack(context, 'Minimal 1 menu harus lebih dari 0');
                 return;
               }
-              if (widget.requestId != null) {
-                try {
+              try {
                   final token = await SessionStorage().readValidToken();
                   if (token == null) throw StateError('Sesi Checker tidak tersedia');
                   final items = [
@@ -1067,16 +1059,7 @@ class _RefillDetailScreenState extends State<RefillDetailScreen> {
                   if (!mounted) return;
                   snack(context, 'Gagal setujui refill: $e');
                 }
-                return;
-              }
-              r.qty
-                ..clear()
-                ..addAll(selected);
-              r.handover = _mode;
-              CheckerState.instance.approveRefill(r);
-              await checkerSuccess(context, 'Pesanan Telah Diterima',
-                  'Rider ${r.cart} sudah refill stock');
-              if (mounted) Navigator.pop(context);
+
             }),
       ]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

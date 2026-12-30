@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../models/refill_status_policy.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/api_client.dart';
@@ -104,7 +105,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
       for (final row in data) {
         if (row is Map && row['kind'] == 'REFILL') {
           final st = (row['status'] ?? '').toString();
-          if (st == 'APPROVED' || st == 'DISPATCHED' || st == 'PENDING' || st == 'RECEIVED') {
+          if (isRefillActiveStatus(st)) {
             found = Map<String, dynamic>.from(row);
             break;
           }
@@ -665,13 +666,10 @@ class _RefillTrackScreenState extends State<RefillTrackScreen> {
     }
     final next = row['status'];
     if (next is! String ||
-        !const ['PENDING', 'APPROVED', 'DISPATCHED', 'RECEIVED', 'COMPLETED', 'REJECTED']
-            .contains(next)) {
+        !isKnownRefillStatus(next)) {
       return;
     }
-    if (_finished ||
-        (_status == 'RECEIVED' && next != 'COMPLETED') ||
-        (_status == 'DISPATCHED' && next == 'PENDING')) {
+    if (shouldIgnoreRefillTransition(_status, next)) {
       return;
     }
     final qty = <String, int>{};
@@ -758,7 +756,7 @@ class _RefillTrackScreenState extends State<RefillTrackScreen> {
       setState(() => _slideKey++);
       return;
     }
-    if (_status != 'DISPATCHED') {
+    if (!canReceiveRefillStatus(_status)) {
       snack(context, _statusLabel());
       setState(() => _slideKey++);
       return;

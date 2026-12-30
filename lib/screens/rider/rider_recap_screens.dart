@@ -50,9 +50,6 @@ class RiderDayDetailScreen extends StatelessWidget {
   const RiderDayDetailScreen({super.key, required this.day});
   final DayRecap day;
 
-  String _itemsText(Map<String, int> m) =>
-      m.entries.map((e) => '${e.value}x ${e.key}').join(', ');
-
   void _txnSheet(BuildContext context, Txn t) {
     showModalBottomSheet(
       context: context,

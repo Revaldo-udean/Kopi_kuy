@@ -415,21 +415,6 @@ class CheckerState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void approveRefill(RefillReq r) {
-    r.status = 'diantar';
-    r.qty.forEach((k, v) {
-      warehouse[k] = ((warehouse[k] ?? 0) - v).clamp(0, 9999);
-    });
-    _tellRider(r.cart, 'Refill disetujui checker (${r.handover}).');
-    notifyListeners();
-  }
-
-  void rejectRefill(RefillReq r) {
-    r.status = 'ditolak';
-    _tellRider(r.cart, 'Refill ditolak checker.');
-    notifyListeners();
-  }
-
   void approveReport(DamageReport d) {
     d.status = 'disetujui';
     if (d.cart == RiderState.instance.cart) {
