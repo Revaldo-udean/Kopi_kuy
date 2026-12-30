@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import '../config/app_config.dart';
 
 class ApiClient {
   ApiClient({http.Client? client}) : _client = client ?? http.Client();
@@ -10,7 +9,6 @@ class ApiClient {
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final normalized = path.startsWith('/') ? path : '/$path';
-    final base = AppConfig.apiBaseUrl;
     final cleanBase = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
     final parsed = Uri.parse('$cleanBase$normalized');
     if (query == null || query.isEmpty) return parsed;
@@ -20,7 +18,7 @@ class ApiClient {
     });
   }
 
-  Future> get(
+  Future<Map<String, dynamic>> get(
     String path, {
     String? token,
     Map<String, String>? query,
@@ -28,14 +26,14 @@ class ApiClient {
     final response = await _client
         .get(
           _uri(path, query),
-          headers: _headers(token, extraHeaders: extraHeaders),
+          headers: _headers(token),
         )
         .timeout(const Duration(seconds: 15));
 
     return _decode(response);
   }
 
-  Future> post(
+  Future<Map<String, dynamic>> post(
     String path, {
     
     
@@ -44,6 +42,7 @@ class ApiClient {
     Map<String, String>? extraHeaders,
     Map<String, String>? extraHeaders,
     Map<String, String>? extraHeaders,
+    <Map<String, String>>? extraHeaders,
   }) async {
     final response = await _client
         .post(
