@@ -111,7 +111,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
   @override
   Widget build(BuildContext context) {
     final displayCode = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? 'KUY7Q2';
-    final activeMembers = _remoteRoom != null && _remoteRoom!.members.isNotEmpty
+    final activeMembers = _remoteRoom != null
         ? _remoteRoom!.members
             .map((m) => _Member(
                   m.displayName.isNotEmpty ? m.displayName[0].toUpperCase() : 'P',
@@ -122,8 +122,8 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                   host: m.isHost,
                 ))
             .toList(growable: false)
-        : _members;
-    final totalRoom = _remoteRoom != null ? rupiah(_remoteRoom!.totalAmount) : 'Rp93.000';
+        : const <_Member>[];
+    final totalRoom = _remoteRoom != null ? rupiah(_remoteRoom!.totalAmount) : rupiah(0);
     return Scaffold(
       backgroundColor: AppColors.yellow,
       body: Column(

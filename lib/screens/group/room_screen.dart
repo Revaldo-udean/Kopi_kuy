@@ -18,6 +18,7 @@ class RoomScreen extends StatefulWidget {
 class _RoomScreenState extends State<RoomScreen> {
   KuyBarengRoomData? _remoteRoom;
   bool _loading = false;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -26,7 +27,10 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Future<void> _loadRoom() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _errorMessage = null;
+    });
     final api = ApiClient();
     try {
       final svc = KuyBarengService(api);
@@ -35,8 +39,15 @@ class _RoomScreenState extends State<RoomScreen> {
           ? await svc.getRoom(code)
           : await svc.createRoom(pointName: 'Lobi Gedung B · Riders 503', gerobakNo: '503');
       if (!mounted) return;
-      setState(() => _remoteRoom = room);
-    } catch (_) {
+      setState(() {
+        _remoteRoom = room;
+        if (room == null) {
+          _errorMessage = 'Belum ada sesi ruang aktif atau belum login akun customer.';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Gagal memuat ruang: $e');
     } finally {
       api.close();
       if (mounted) setState(() => _loading = false);
@@ -90,7 +101,7 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Future<void> _addSampleItem() async {
-    final code = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? 'KUY7Q2';
+    final code = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? '-';
     final sku = menuItems.isNotEmpty ? menuItems.first.effectiveSku : 'KOPI-SUSU';
     final api = ApiClient();
     try {
@@ -265,26 +276,15 @@ class _RoomScreenState extends State<RoomScreen> {
                                   m.items.isNotEmpty ? 'Siap' : 'Memilih',
                                   m.items.isNotEmpty,
                                 )
-                            else ...[
-                              _member(
-                                  'R',
-                                  'Raehan (kamu)',
-                                  'Aren Latte x1',
-                                  AppColors.amber,
-                                  'Siap',
-                                  true),
-                              _member('F', 'Faiz', 'Kopi Susu x2',
-                                  const Color(0xFF5A3522), 'Siap', true),
-                              _member('V', 'Revaldo', 'Sedang memilih menu...',
-                                  AppColors.green, 'Memilih', false),
-                              _member(
-                                  'L',
-                                  'Lutfi',
-                                  'Ice Chocolate x1, Matcha Latte x1',
-                                  const Color(0xFF6B4FC8),
-                                  'Siap',
-                                  true),
-                            ],
+                            else
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                child: Text(
+                                  _errorMessage ?? 'Belum ada data ruang aktif. Buat atau gabung kode ruang.',
+                                  style: const TextStyle(
+                                      fontSize: 13, color: AppColors.textBrown),
+                                ),
+                              ),
                           ],
                         ),
                       ),

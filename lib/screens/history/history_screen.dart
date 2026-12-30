@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../core/routes/app_routes.dart';
+import '../../core/services/api_client.dart';
+import '../../core/services/customer_auth_service.dart';
+import '../../services/order_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/cart.dart';
 import '../../models/menu_item.dart';
@@ -57,10 +60,56 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   String _filter = 'Semua';
+  bool _hasCustomerSession = false;
+  List<_Order> _remoteOrders = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRemoteOrders();
+  }
+
+  Future<void> _loadRemoteOrders() async {
+    final token = await CustomerSessionStorage().readValidToken();
+    if (!mounted) return;
+    if (token == null || token.isEmpty) {
+      setState(() {
+        _hasCustomerSession = false;
+        _remoteOrders = const [];
+      });
+      return;
+    }
+
+    setState(() {
+      _hasCustomerSession = true;
+    });
+
+    final api = ApiClient();
+    try {
+      final orders = await OrderService(api).fetchMyOrders();
+      if (!mounted) return;
+      final mapped = orders
+          .map((o) => _Order(
+                o.orderNumber,
+                o.status,
+                o.itemsSummary.isNotEmpty ? o.itemsSummary : o.pointName,
+                rupiah(o.totalAmount),
+                o.status,
+                kuyBareng: o.channel.toUpperCase().contains('BARENG'),
+              ))
+          .toList(growable: false);
+      setState(() => _remoteOrders = mapped);
+    } catch (_) {
+      if (mounted) setState(() => _remoteOrders = const []);
+    } finally {
+      api.close();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final list = _orders.where((o) {
+    final sourceOrders = _hasCustomerSession ? _remoteOrders : _orders;
+    final list = sourceOrders.where((o) {
       if (_filter == 'Kuy Bareng!') return o.kuyBareng;
       if (_filter == 'Antar Kuy') return !o.kuyBareng;
       return true;
