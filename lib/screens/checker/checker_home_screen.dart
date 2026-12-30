@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../core/services/api_client.dart';
-import '../../core/services/session_storage.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/checker_state.dart';
 import '../../models/rider_state.dart';
 import '../../widgets/menu_photo.dart';
 import 'checker_widgets.dart';
+import 'checker_stock.dart';
 import 'recap_screen.dart';
 import 'stock_input_screen.dart';
 import 'verifikasi_screens.dart';
@@ -26,37 +26,34 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen> {
     _syncWarehouse();
   }
 
+  CheckerStock? _stock;
+  int _sequence = 0;
+  String? _stockError;
+
   Future<void> _syncWarehouse() async {
-    try {
-      final token = await SessionStorage().readValidToken();
-      if (token == null) return;
-      final api = ApiClient();
-      final whRes = await api.get('/inventory/warehouses', token: token);
-      final whList = whRes['data'];
-      if (whList is! List || whList.isEmpty) return;
-      final whId = whList.first['id'].toString();
-      final balRes = await api.get(
-        '/inventory/balances?warehouseId=$whId&limit=100',
-        token: token,
-      );
-      final rows = balRes['data'];
-      if (rows is! List) return;
-      final totals = <String, int>{};
-      for (final row in rows) {
-        if (row is! Map || row['bucket'] != 'AVAILABLE') continue;
-        final batch = row['batch'];
-        final product = batch is Map ? batch['product'] : null;
-        final name = product is Map ? product['name']?.toString() : null;
-        if (name == null || name.isEmpty) continue;
-        final oh = int.tryParse((row['quantityOnHand'] ?? '0').toString()) ?? 0;
-        final h = int.tryParse((row['quantityHeld'] ?? '0').toString()) ?? 0;
-        totals[name] = (totals[name] ?? 0) + (oh > h ? oh - h : 0);
-      }
-      if (totals.isEmpty || !mounted) return;
-      CheckerState.instance.update(() {
-        totals.forEach((k, v) => CheckerState.instance.warehouse[k] = v);
+    final generation = ++_sequence;
+    final api = ApiClient();
+    if (_stock != null || _stockError != null) {
+      setState(() {
+        _stock = null;
+        _stockError = null;
       });
-    } catch (_) {}
+    }
+    try {
+      final next = await readCheckerStock(api, await checkerStockToken());
+      if (!mounted || generation != _sequence) return;
+      setState(() => _stock = next);
+      CheckerState.instance.update(() {
+        for (final m in checkerMenu) {
+          CheckerState.instance.warehouse[m.name] = next.available(m.name);
+        }
+      });
+    } catch (e) {
+      if (!mounted || generation != _sequence) return;
+      setState(() => _stockError = e.toString());
+    } finally {
+      api.close();
+    }
   }
 
   void _go(int section) {
@@ -137,7 +134,7 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen> {
                   _alert('Gerobak 503 minta refill Kopi Susu',
                       'Sisa 2 cup · 2 menit lalu', checkerRed, () => _go(1)),
                   _alert(
-                      'Stok Matcha Latte di gudang tinggal ${s.warehouse['Matcha Latte']}',
+                      'Stok Matcha Latte di gudang: ${_stock?.available('Matcha Latte') ?? '-'}',
                       'Kurang 6 untuk pesanan besok',
                       AppColors.amberDark,
                       () => _go(0)),
@@ -193,11 +190,11 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen> {
                         child: Column(children: [
                           MenuPhoto(m.name, size: 46, radius: 8),
                           const SizedBox(height: 4),
-                          Text('${s.warehouse[m.name]}',
+                          Text((_stock?.ids.containsKey(m.name) ?? false) ? _stock!.available(m.name).toString() : '-',
                               style: TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w800,
-                                  color: (s.warehouse[m.name] ?? 0) < 20
+                                  color: (_stock?.available(m.name) ?? 0) < 20
                                       ? checkerRed
                                       : AppColors.coffeeDark)),
                           Text(m.name,
@@ -207,16 +204,22 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen> {
                           Container(
                               width: 34,
                               height: 3,
-                              color: (s.warehouse[m.name] ?? 0) < 20
+                              color: (_stock?.available(m.name) ?? 0) < 20
                                   ? checkerRed
                                   : AppColors.amber),
                         ]),
                       ),
                   ]),
                   const SizedBox(height: 8),
-                  const Text('cup tersedia',
+                  GestureDetector(
+                    onTap: _syncWarehouse,
+                    child: Text(_stockError != null
+                        ? '$_stockError (ketuk untuk coba lagi)'
+                        : _stock == null
+                            ? 'Memuat stok...'
+                            : 'cup tersedia - ${_stock!.owner.code} (ketuk untuk muat ulang)',
                       style:
-                          TextStyle(fontSize: 10, color: AppColors.textBrown)),
+                          TextStyle(fontSize: 10, color: AppColors.textBrown))),
                 ]),
               ),
               const SizedBox(height: 16),
