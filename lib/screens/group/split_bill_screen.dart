@@ -110,7 +110,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final displayCode = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? 'KUY7Q2';
+    final displayCode = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? '-';
     final activeMembers = _remoteRoom != null
         ? _remoteRoom!.members
             .map((m) => _Member(
@@ -149,7 +149,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                   ),
                 ),
                 const SizedBox(width: 14),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -158,7 +158,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
                               color: AppColors.coffeeDark)),
-                      Text('Ruang \$displayCode · rekap patungan',
+                      Text('Ruang $displayCode · rekap patungan',
                           style: TextStyle(
                               fontSize: 12.5, color: AppColors.textBrown)),
                     ],

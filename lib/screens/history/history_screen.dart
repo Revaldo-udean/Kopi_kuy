@@ -69,6 +69,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
     _loadRemoteOrders();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _loadRemoteOrders();
+  }
+
   Future<void> _loadRemoteOrders() async {
     final token = await CustomerSessionStorage().readValidToken();
     if (!mounted) return;
@@ -86,7 +92,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     final api = ApiClient();
     try {
-      final orders = await OrderService(api).fetchMyOrders();
+      final svc = OrderService(api);
+      try { await svc.syncMenuCatalog(); } catch (_) {}
+      final orders = await svc.fetchMyOrders();
       if (!mounted) return;
       final mapped = orders
           .map((o) => _Order(

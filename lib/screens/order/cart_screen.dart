@@ -84,13 +84,18 @@ class CartScreen extends StatelessWidget {
                       ? null
                       : () async {
                           final g = GerobakState.instance;
-                          final channel = g.antarKuy ? 'ANTAR_KUY' : 'PICKUP_OR_DIRECT';
-                          final token = await CustomerSessionStorage().readValidToken();
+                          final channel =
+                              g.antarKuy ? 'ANTAR_KUY' : 'PICKUP_OR_DIRECT';
+                          final idemKey =
+                              'chk_${DateTime.now().microsecondsSinceEpoch}';
+                          final token = await CustomerSessionStorage()
+                              .readValidToken();
                           if (token == null || token.isEmpty) {
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text('Silakan login akun customer terlebih dahulu sebelum membuat pesanan.'),
+                                content: Text(
+                                    'Silakan login akun customer terlebih dahulu sebelum membuat pesanan.'),
                               ),
                             );
                             return;
@@ -98,29 +103,33 @@ class CartScreen extends StatelessWidget {
 
                           final api = ApiClient();
                           try {
-                            final created = await OrderService(api).createOrderFromCart(
+                            final created = await OrderService(api)
+                                .createOrderFromCart(
                               cart: cart,
                               channel: channel,
+                              idempotencyKey: idemKey,
                             );
                             if (!context.mounted) return;
                             if (created == null || created.id.isEmpty) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('Gagal membuat pesanan. Silakan coba lagi.'),
-                                ),
+                                    content: Text(
+                                        'Gagal membuat pesanan. Silakan coba lagi.')),
                               );
                               return;
                             }
                             if (g.antarKuy) {
                               g.start();
-                              Navigator.pushNamed(context, AppRoutes.pilihGerobak);
+                              Navigator.pushNamed(
+                                  context, AppRoutes.pilihGerobak);
                             } else {
                               Navigator.pushNamed(context, AppRoutes.payment);
                             }
                           } catch (e) {
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Gagal membuat pesanan: $e')),
+                              SnackBar(
+                                  content: Text('Gagal membuat pesanan: $e')),
                             );
                           } finally {
                             api.close();

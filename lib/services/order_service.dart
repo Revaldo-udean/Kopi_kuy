@@ -111,6 +111,7 @@ class OrderService {
   Future<CustomerOrderRecord?> createOrderFromCart({
     required Cart cart,
     required String channel,
+    String? idempotencyKey,
   }) async {
     final token = await _sessionStorage.readValidToken();
     if (token == null || cart.isEmpty) return null;
@@ -123,10 +124,13 @@ class OrderService {
       });
     }
 
+    final trimmedKey = idempotencyKey?.trim();
     final res = await _api.post(
       '/orders',
       token: token,
       body: {
+        if (trimmedKey != null && trimmedKey.isNotEmpty)
+          'idempotencyKey': trimmedKey,
         'channel': channel,
         'pointName': cart.pointName,
         'pointAddress': cart.pointAddress,

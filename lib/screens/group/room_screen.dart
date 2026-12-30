@@ -1,3 +1,4 @@
+import '../../core/routes/app_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -101,11 +102,11 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Future<void> _addSampleItem() async {
-    final code = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? '-';
+    
     final sku = menuItems.isNotEmpty ? menuItems.first.effectiveSku : 'KOPI-SUSU';
     final api = ApiClient();
     try {
-      final room = await KuyBarengService(api).addItem(code: code, sku: sku, qty: 1);
+      final room = await KuyBarengService(api).addItem((_remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? ''): (_remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? ''), sku: sku, qty: 1);
       if (!mounted) return;
       if (room != null) {
         setState(() => _remoteRoom = room);
@@ -126,7 +127,9 @@ class _RoomScreenState extends State<RoomScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final code = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? 'KUY7Q2';
+    final code = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? '';
+    final hasRoom = code.isNotEmpty;
+    final displayCode = hasRoom ? code : '-';
     final pointText = _remoteRoom != null
         ? '${_remoteRoom!.pointName} · Riders ${_remoteRoom!.gerobakNo ?? '503'}'
         : 'Lobi Gedung B · Riders 503';
@@ -184,7 +187,7 @@ class _RoomScreenState extends State<RoomScreen> {
                               style: TextStyle(
                                   color: Color(0xCCFFFFFF), fontSize: 13)),
                           const SizedBox(height: 2),
-                          Text(code,
+                          Text(displayCode,
                               style: const TextStyle(
                                   color: AppColors.white,
                                   fontSize: 34,
@@ -193,17 +196,30 @@ class _RoomScreenState extends State<RoomScreen> {
                         ],
                       ),
                     ),
-                    _roundIcon(Icons.add_shopping_cart_outlined, const Color(0x33FFFFFF),
-                        _addSampleItem),
+                    _roundIcon(
+                      Icons.add_shopping_cart_outlined,
+                      const Color(0x33FFFFFF),
+                      hasRoom ? _addSampleItem : () {},
+                    ),
                     const SizedBox(width: 10),
-                    _roundIcon(Icons.copy_outlined, const Color(0x33FFFFFF),
-                        () => _copy(context, code, 'Kode ruang disalin')),
+                    _roundIcon(
+                      Icons.copy_outlined,
+                      const Color(0x33FFFFFF),
+                      hasRoom
+                          ? () => _copy(context, code, 'Kode ruang disalin')
+                          : () {},
+                    ),
                     const SizedBox(width: 10),
-                    _roundIcon(Icons.share_outlined, AppColors.amber,
-                        () => _copy(
-                            context,
-                            'Yuk gabung Kuy Bareng! Pakai kode ruang $code di aplikasi Kopi Kuy.',
-                            'Ajakan disalin, tempel ke chat temanmu')),
+                    _roundIcon(
+                      Icons.share_outlined,
+                      AppColors.amber,
+                      hasRoom
+                          ? () {
+                              KuyBarengService.activeRoomCode = code;
+                              Navigator.pushNamed(context, AppRoutes.split);
+                            }
+                          : () {},
+                    ),
                   ],
                 ),
               ),
