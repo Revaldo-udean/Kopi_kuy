@@ -88,10 +88,9 @@ class CartScreen extends StatelessWidget {
                           final g = GerobakState.instance;
                           final channel =
                               g.antarKuy ? 'ANTAR_KUY' : 'PICKUP_OR_DIRECT';
-                          final idemKey =
-                              'chk_${DateTime.now().microsecondsSinceEpoch}';
-                          final token = await CustomerSessionStorage()
-                              .readValidToken();
+
+                          final token =
+                              await CustomerSessionStorage().readValidToken();
                           if (token == null || token.isEmpty) {
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -100,13 +99,19 @@ class CartScreen extends StatelessWidget {
                                     'Silakan login akun customer terlebih dahulu sebelum membuat pesanan.'),
                               ),
                             );
+                            _submitting.value = false;
                             return;
                           }
 
+                          final idemKey = cart.checkoutKeyFor(
+                            channel: channel,
+                            customerSession: token,
+                          );
+
                           final api = ApiClient();
                           try {
-                            final created = await OrderService(api)
-                                .createOrderFromCart(
+                            final created =
+                                await OrderService(api).createOrderFromCart(
                               cart: cart,
                               channel: channel,
                               idempotencyKey: idemKey,
@@ -120,6 +125,7 @@ class CartScreen extends StatelessWidget {
                               );
                               return;
                             }
+                            cart.completeCheckout(idemKey);
                             if (g.antarKuy) {
                               g.start();
                               Navigator.pushNamed(
@@ -226,7 +232,8 @@ class CartScreen extends StatelessWidget {
         color: AppColors.white,
         borderRadius: BorderRadius.circular(24),
         boxShadow: const [
-          BoxShadow(color: Color(0x26000000), blurRadius: 14, offset: Offset(0, 5))
+          BoxShadow(
+              color: Color(0x26000000), blurRadius: 14, offset: Offset(0, 5))
         ],
       ),
       child: Column(
@@ -299,7 +306,8 @@ class CartScreen extends StatelessWidget {
           SizedBox(
               width: 56,
               height: 56,
-              child: CoffeeImage(image: m.image, colors: m.colors, radius: 16, iconSize: 26)),
+              child: CoffeeImage(
+                  image: m.image, colors: m.colors, radius: 16, iconSize: 26)),
           const SizedBox(width: 14),
           Expanded(
             child: Column(

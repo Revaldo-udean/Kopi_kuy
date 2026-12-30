@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'menu_item.dart';
@@ -22,6 +24,51 @@ class Cart extends ChangeNotifier {
   static final Cart instance = Cart._();
 
   final Map<MenuItem, int> _items = {};
+
+  String? _pendingCheckoutFingerprint;
+  String? _pendingCheckoutKey;
+  int _checkoutSequence = 0;
+
+  String checkoutKeyFor({
+    required String channel,
+    required String customerSession,
+  }) {
+    final lines = _items.entries
+        .map((e) => [e.key.effectiveSku, e.value])
+        .toList()
+      ..sort((a, b) => (a[0] as String).compareTo(b[0] as String));
+
+    final fingerprint = jsonEncode({
+      'session': customerSession,
+      'channel': channel,
+      'pointName': pointName.trim(),
+      'pointAddress': pointAddress.trim(),
+      'note': note.trim(),
+      'couponCode': coupon?.code,
+      'items': lines,
+    });
+
+    if (_pendingCheckoutFingerprint != fingerprint ||
+        _pendingCheckoutKey == null) {
+      _checkoutSequence++;
+      _pendingCheckoutFingerprint = fingerprint;
+      _pendingCheckoutKey =
+          'chk_${DateTime.now().microsecondsSinceEpoch}_$_checkoutSequence';
+    }
+
+    return _pendingCheckoutKey!;
+  }
+
+  void completeCheckout(String key) {
+    if (_pendingCheckoutKey == key) {
+      _invalidateCheckout();
+    }
+  }
+
+  void _invalidateCheckout() {
+    _pendingCheckoutKey = null;
+    _pendingCheckoutFingerprint = null;
+  }
 
   // Titik antar & catatan
   String pointName = 'Lobi Gedung B';
@@ -48,11 +95,13 @@ class Cart extends ChangeNotifier {
 
   void add(MenuItem m) {
     if (m.soldOut || qty(m) >= m.stock) return;
+    _invalidateCheckout();
     _items[m] = qty(m) + 1;
     notifyListeners();
   }
 
   void remove(MenuItem m) {
+    _invalidateCheckout();
     final q = qty(m);
     if (q <= 1) {
       _items.remove(m);
@@ -64,6 +113,7 @@ class Cart extends ChangeNotifier {
 
   /// Mengisi keranjang dari daftar (untuk "Pesan Lagi").
   void fill(List<(MenuItem, int)> list) {
+    _invalidateCheckout();
     _items.clear();
     for (final e in list) {
       _items[e.$1] = e.$2;
@@ -72,6 +122,7 @@ class Cart extends ChangeNotifier {
   }
 
   void setPoint(String name, String address, String newNote) {
+    _invalidateCheckout();
     pointName = name;
     pointAddress = address;
     note = newNote;
@@ -79,11 +130,13 @@ class Cart extends ChangeNotifier {
   }
 
   void setCoupon(Coupon? c) {
+    _invalidateCheckout();
     coupon = c;
     notifyListeners();
   }
 
   void clear() {
+    _invalidateCheckout();
     _items.clear();
     coupon = null;
     notifyListeners();
