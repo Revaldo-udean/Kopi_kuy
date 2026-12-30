@@ -9,6 +9,7 @@ class ApiClient {
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final normalized = path.startsWith('/') ? path : '/$path';
+    const base = String.fromEnvironment('API_BASE_URL', defaultValue: 'http://127.0.0.1:3000/api/v1');
     final cleanBase = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
     final parsed = Uri.parse('$cleanBase$normalized');
     if (query == null || query.isEmpty) return parsed;
