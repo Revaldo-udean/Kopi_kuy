@@ -18,7 +18,64 @@ class StockRequestScreen extends StatefulWidget {
   State<StockRequestScreen> createState() => _StockRequestScreenState();
 }
 
+typedef _OrderScope = ({
+  String userId,
+  String assignmentId,
+  String cartId,
+  String locationId,
+});
+
 class _StockRequestScreenState extends State<StockRequestScreen> {
+  _OrderScope? _draftScope;
+
+  Future<_OrderScope> _readOrderScope(ApiClient api, String token) async {
+    final me = (await api.get('/auth/me', token: token))['data'];
+    if (me is! Map || me['roles'] is! List ||
+        !(me['roles'] as List).contains('RIDER')) {
+      throw StateError('Sesi Rider tidak tersedia.');
+    }
+    final result = await api.get('/inventory/my-assignments', token: token);
+    final data = result['data'];
+    final rows = data is Map ? data['riderAssignments'] : null;
+    if (rows is! List || rows.length != 1 || rows.single is! Map) {
+      throw StateError('Perlu satu penugasan gerobak aktif.');
+    }
+    final row = rows.single as Map;
+    final cart = row['pushcart'];
+    final location = cart is Map ? cart['inventoryLocation'] : null;
+    String requireId(Object? value) {
+      if (value is! String || value.trim().isEmpty) {
+        throw StateError('Data penugasan gerobak tidak lengkap.');
+      }
+      return value;
+    }
+
+    return (
+      userId: requireId(me['userId']),
+      assignmentId: requireId(row['id']),
+      cartId: requireId(cart is Map ? cart['id'] : null),
+      locationId: requireId(location is Map ? location['id'] : null),
+    );
+  }
+
+  Future<void> _verifyOrderScope(String token) async {
+    final expected = _draftScope;
+    final version = _cartVersion;
+    if (expected == null) {
+      throw StateError('Penugasan belum terbaca. Muat ulang stok dulu.');
+    }
+    final api = ApiClient();
+    try {
+      final active = await _readOrderScope(api, token);
+      final current = await SessionStorage().readValidToken();
+      if (!mounted || _mode == 0 || version != _cartVersion ||
+          current != token || active != expected || _draftScope != expected) {
+        throw StateError('Sesi atau penugasan berubah. Buka ulang form.');
+      }
+    } finally {
+      api.close();
+    }
+  }
   int _mode = 0; // 0 pilih, 1 refill hari ini, 2 pesan besok
   late Map<String, int> _qty;
   bool _sent = false;
@@ -98,6 +155,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
   Future<void> _reloadCartStock() async {
     if (!mounted || _mode == 0) return;
     final version = ++_cartVersion;
+    _draftScope = null;
     setState(() {
       _cartAvailable = null;
       _cartLoading = true;
@@ -109,21 +167,12 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
       final token = await session.readValidToken();
       if (token == null) throw StateError('Sesi Rider habis.');
 
-      final result = await api.get('/inventory/my-assignments', token: token);
-      final data = result['data'];
-      final assignments = data is Map ? data['riderAssignments'] : null;
-      if (assignments is! List || assignments.length != 1 ||
-          assignments.single is! Map) {
-        throw StateError('Perlu satu penugasan gerobak aktif.');
-      }
-
-      final cart = assignments.single['pushcart'];
-      final location = cart is Map ? cart['inventoryLocation'] : null;
-      final id = location is Map ? location['id'] : null;
-      if (id is! String || id.trim().isEmpty) {
-        throw StateError('Lokasi gerobak belum tersedia.');
-      }
-
+      final scope = await _readOrderScope(api, token);
+      final liveToken = await session.readValidToken();
+      if (!mounted || version != _cartVersion || _mode == 0) return;
+      if (liveToken != token) throw StateError('Sesi Rider berubah.');
+      _draftScope = scope;
+      final id = scope.locationId;
       final response = await api.get(
         '/inventory/balances?locationId=${Uri.encodeQueryComponent(id)}&limit=200',
         token: token,
@@ -231,6 +280,12 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
       }
       final cart = rows.single['pushcart'];
       final cartId = cart is Map ? cart['id'] : null;
+      final expected = _draftScope;
+      if (expected == null || expected.userId != userId ||
+          expected.assignmentId != rows.single['id'] ||
+          expected.cartId != cartId) {
+        throw StateError('Penugasan berbeda. Buka ulang form sebelum menyalin.');
+      }
       if (cartId is! String || cartId.isEmpty) {
         throw StateError('Gerobak Rider belum tersedia.');
       }
@@ -370,6 +425,8 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
     try {
       final token = await SessionStorage().readValidToken();
       if (token == null) throw StateError('Sesi Rider tidak tersedia');
+      await _verifyOrderScope(token);
+      if (!mounted) return;
       final res = await ApiClient().post(
         '/inventory/refill-requests',
         body: {
