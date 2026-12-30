@@ -128,9 +128,11 @@ class OrderService {
     final res = await _api.post(
       '/orders',
       token: token,
-      body: {
+      extraHeaders: {
         if (trimmedKey != null && trimmedKey.isNotEmpty)
-          'idempotencyKey': trimmedKey,
+          'X-Idempotency-Key': trimmedKey,
+      },
+      body: {
         'channel': channel,
         'pointName': cart.pointName,
         'pointAddress': cart.pointAddress,

@@ -14,6 +14,7 @@ import '../../widgets/sheets.dart';
 
 /// Keranjang & Titik Antar: peta pin, alamat, daftar pesanan, ringkasan harga.
 class CartScreen extends StatelessWidget {
+  static final ValueNotifier<bool> _submitting = ValueNotifier<bool>(false);
   const CartScreen({super.key});
 
   @override
@@ -80,9 +81,10 @@ class CartScreen extends StatelessWidget {
                 padding: EdgeInsets.fromLTRB(
                     12, 0, 12, MediaQuery.of(context).padding.bottom + 14),
                 child: GestureDetector(
-                  onTap: cart.isEmpty
+                  onTap: (cart.isEmpty || _submitting.value)
                       ? null
                       : () async {
+                          _submitting.value = true;
                           final g = GerobakState.instance;
                           final channel =
                               g.antarKuy ? 'ANTAR_KUY' : 'PICKUP_OR_DIRECT';
@@ -133,6 +135,7 @@ class CartScreen extends StatelessWidget {
                             );
                           } finally {
                             api.close();
+                            _submitting.value = false;
                           }
                         },
                   child: Container(
