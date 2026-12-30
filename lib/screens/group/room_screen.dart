@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 
 import '../../core/services/api_client.dart';
 import '../../core/theme/app_colors.dart';
-import '../../models/menu_item.dart';
 import '../../services/kuy_bareng_service.dart';
 import '../../widgets/flow_header.dart';
 
@@ -104,30 +103,43 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Future<void> _addSampleItem() async {
-    
-    final sku = menuItems.isNotEmpty ? menuItems.first.effectiveSku : 'KOPI-SUSU';
+    final activeRoomCode =
+        _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? '';
+    if (activeRoomCode.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Ruang Kuy Bareng belum aktif.')),
+      );
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _errorMessage = null;
+    });
+
     final api = ApiClient();
     try {
-      await svc.addItem(
+      final svc = KuyBarengService(api);
+      final room = await svc.addItem(
         code: activeRoomCode,
         sku: 'AMERICANO',
         qty: 1,
       );
       if (!mounted) return;
-      if (room != null) {
-        setState(() => _remoteRoom = room);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('1 item ditambahkan ke bagianmu')),
-        );
-      }
+      setState(() {
+        _remoteRoom = room;
+        if (room == null) {
+          _errorMessage = 'Gagal menambahkan item ke ruang.';
+        }
+      });
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal menambah item: $e')),
-        );
-      }
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Gagal menambah item: $e');
     } finally {
       api.close();
+      if (mounted) setState(() => _loading = false);
     }
   }
 
