@@ -23,6 +23,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
   late Map<String, int> _qty;
   bool _sent = false;
   bool _submitting = false;
+  String _deliveryPoint = '';
   int _slideKey = 0;
   Map<String, dynamic>? _activeRefill;
 
@@ -76,7 +77,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
           qty: _itemsToQty(row['items']),
           initialStatus: (row['status'] ?? 'PENDING').toString(),
           initialCart: (row['pushcartCode'] ?? RiderState.instance.cart).toString(),
-          initialLocation: (row['location'] ?? 'Taman Suropati').toString(),
+          initialLocation: (row['location'] ?? 'Lokasi belum tercatat').toString(),
         ),
       ),
     ).then((_) => _afterRefillTrack());
@@ -322,6 +323,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
     }
     setState(() {
       _mode = mode;
+      _deliveryPoint = '';
       _copying = false;
       _sent = false;
       _qty = {for (final m in riderMenu) m.name: mode == 1 ? 3 : 0};
@@ -350,6 +352,13 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
       setState(() => _slideKey++);
       return;
     }
+    final point = _deliveryPoint.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (point.isEmpty || point.length > 200) {
+      snack(context, 'Isi titik antar dulu, maksimal 200 karakter.');
+      setState(() => _slideKey++);
+      return;
+    }
+    FocusScope.of(context).unfocus();
     final items = <Map<String, dynamic>>[];
     for (final m in riderMenu) {
       final q = _qty[m.name] ?? 0;
@@ -366,7 +375,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
         body: {
           'kind': _mode == 1 ? 'REFILL' : 'TOMORROW',
           'items': items,
-          'location': 'Taman Suropati',
+          'location': point,
         },
         token: token,
       );
@@ -395,7 +404,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
                   qty: sentQty,
                   initialStatus: 'PENDING',
                   initialCart: (created['pushcartCode'] ?? RiderState.instance.cart).toString(),
-                  initialLocation: (created['location'] ?? 'Taman Suropati').toString(),
+                  initialLocation: (created['location'] ?? point).toString(),
                 ),
               ),
             ).then((_) => _afterRefillTrack());
@@ -423,7 +432,7 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           GestureDetector(
-              onTap: () => _mode == 0 || _sent
+              onTap: _submitting ? null : () => _mode == 0 || _sent
                   ? Navigator.pop(context)
                   : setState(() => _mode = 0),
               child: const Icon(Icons.arrow_back, color: riderDark)),
@@ -451,12 +460,32 @@ class _StockRequestScreenState extends State<StockRequestScreen> {
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w800))),
           const SizedBox(height: 10),
+          TextField(
+            key: ValueKey('delivery-point-$_mode'),
+            enabled: !_submitting && !_sent,
+            maxLength: 200,
+            maxLines: 2,
+            minLines: 1,
+            keyboardType: TextInputType.streetAddress,
+            textInputAction: TextInputAction.done,
+            onChanged: (value) => _deliveryPoint = value,
+            decoration: InputDecoration(
+              labelText: 'Titik antar',
+              hintText: 'Contoh: Lobi gedung B, dekat pintu barat',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           for (final m in riderMenu)
             MenuQtyRow(
                 menu: m,
                 sub: _remainingLabel(m.name),
                 qty: _qty[m.name]!,
-                onChanged: (v) => setState(() => _qty[m.name] = v)),
+                onChanged: (v) { if (!_submitting && !_sent) { setState(() => _qty[m.name] = v); } }),
           Row(children: [
             const Expanded(
                 child: Text('Total',
@@ -493,7 +522,7 @@ class RefillTrackScreen extends StatefulWidget {
     this.requestId,
     this.initialStatus = 'PENDING',
     this.initialCart,
-    this.initialLocation = 'Taman Suropati',
+    this.initialLocation = 'Lokasi belum tercatat',
   });
 
   final Map<String, int> qty;
