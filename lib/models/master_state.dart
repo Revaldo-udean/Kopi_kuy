@@ -73,18 +73,42 @@ class MasterState extends ChangeNotifier {
       MasterItem('Aren Latte', 10, 9, 0, 1),
       MasterItem('Matcha Latte', 10, 8, 1, 2, current: 1),
     ]),
-    MasterCart('507', 'Bang Rian', 'pending', '17.10', [
-      MasterItem('Kopi Susu', 15, 13, 0, 2),
-      MasterItem('Americano', 15, 14, 0, 1),
-      MasterItem('Aren Latte', 10, 10, 0, 0),
-    ], absenTime: '17.10'),
+    MasterCart(
+        '507',
+        'Bang Rian',
+        'pending',
+        '17.10',
+        [
+          MasterItem('Kopi Susu', 15, 13, 0, 2),
+          MasterItem('Americano', 15, 14, 0, 1),
+          MasterItem('Aren Latte', 10, 10, 0, 0),
+        ],
+        absenTime: '17.10'),
   ];
 
   final List<AuditEntry> audit = [
-    const AuditEntry('AUD-1002-0506', 'Senin 02 Oktober 2026', '17.48', '506',
-        'Matcha Latte', 2, 1, '1 cup tumpah saat bongkar, foto menyusul', 'Pak Dimas (Master)', 'Andi'),
-    const AuditEntry('AUD-1001-0505', 'Minggu 01 Oktober 2026', '17.55', '505',
-        'Ice Chocolate', 3, 5, 'Salah hitung saat verifikasi sore', 'Pak Dimas (Master)', 'Sari'),
+    const AuditEntry(
+        'AUD-1002-0506',
+        'Senin 02 Oktober 2026',
+        '17.48',
+        '506',
+        'Matcha Latte',
+        2,
+        1,
+        '1 cup tumpah saat bongkar, foto menyusul',
+        'Pak Dimas (Master)',
+        'Andi'),
+    const AuditEntry(
+        'AUD-1001-0505',
+        'Minggu 01 Oktober 2026',
+        '17.55',
+        '505',
+        'Ice Chocolate',
+        3,
+        5,
+        'Salah hitung saat verifikasi sore',
+        'Pak Dimas (Master)',
+        'Sari'),
   ];
 
   /// Aktivitas terakhir di Beranda (yang terbaru di atas).
@@ -92,6 +116,14 @@ class MasterState extends ChangeNotifier {
     ('Kamu mengedit stok gerobak 506', '17.48', true),
     ('Andi memverifikasi absen sore 504', '17.32', false),
   ];
+
+  void resetAccountState() {
+    photo = null;
+    name = '';
+    phone = '';
+    notifOn = true;
+    notifyListeners();
+  }
 
   void setPhoto(Uint8List? b) {
     photo = b;
@@ -141,13 +173,13 @@ class MasterState extends ChangeNotifier {
     c.time = t;
     activities.insert(0, ('Kamu mengedit stok gerobak ${c.no}', t, true));
     final cs = CheckerState.instance;
-    cs.notices.insert(
-        0, 'Master mengedit stok gerobak ${c.no} ($id). Cek riwayat perubahan.');
+    cs.notices.insert(0,
+        'Master mengedit stok gerobak ${c.no} ($id). Cek riwayat perubahan.');
     cs.update(() {});
     final rs = RiderState.instance;
     if (c.no == rs.cart) {
-      rs.update(() => rs.notifications.insert(
-          0, 'Master mengoreksi stok sore gerobak ${c.no} ($id).'));
+      rs.update(() => rs.notifications
+          .insert(0, 'Master mengoreksi stok sore gerobak ${c.no} ($id).'));
     }
     notifyListeners();
     return made.first;
@@ -155,8 +187,8 @@ class MasterState extends ChangeNotifier {
 
   /// Pengingat ke checker untuk gerobak yang belum diverifikasi.
   void remindChecker(MasterCart c) {
-    CheckerState.instance.notices.insert(
-        0, 'Master mengingatkan: verifikasi absen sore gerobak ${c.no} belum selesai.');
+    CheckerState.instance.notices.insert(0,
+        'Master mengingatkan: verifikasi absen sore gerobak ${c.no} belum selesai.');
     CheckerState.instance.update(() {});
   }
 }

@@ -43,9 +43,7 @@ class SessionStorage {
       return null;
     }
 
-    final expiry = expiryText == null
-        ? null
-        : DateTime.tryParse(expiryText);
+    final expiry = expiryText == null ? null : DateTime.tryParse(expiryText);
 
     if (token == null ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(token) ||
@@ -59,7 +57,29 @@ class SessionStorage {
   }
 
   Future<void> clear() async {
-    await _storage.delete(key: _tokenKey);
-    await _storage.delete(key: _expiryKey);
+    const keys = [_tokenKey, _expiryKey];
+    var failed = false;
+
+    for (final key in keys) {
+      try {
+        await _storage.delete(key: key);
+      } catch (_) {
+        failed = true;
+      }
+    }
+
+    for (final key in keys) {
+      try {
+        if (await _storage.read(key: key) != null) {
+          failed = true;
+        }
+      } catch (_) {
+        failed = true;
+      }
+    }
+
+    if (failed) {
+      throw StateError('Staff session cleanup could not be confirmed');
+    }
   }
 }

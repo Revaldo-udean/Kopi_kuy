@@ -6,6 +6,8 @@ import '../services/auth_coordinator.dart';
 import '../services/customer_auth_service.dart';
 import '../services/auth_service.dart';
 import '../services/session_storage.dart';
+import '../services/session_lifecycle.dart';
+import '../services/account_state_reset.dart';
 import '../../screens/onboarding/splash_screen.dart';
 import 'app_routes.dart';
 
@@ -43,6 +45,21 @@ class _StartupAuthGateState extends State<StartupAuthGate> {
     });
 
     try {
+      final staffToken = await SessionStorage().readValidToken();
+      final existingCustomerToken = await _customerStorage.readValidToken();
+
+      if (staffToken != null && existingCustomerToken != null) {
+        await SessionLifecycle(_api).clearPreviousSessions();
+
+        if (!mounted) return;
+
+        Navigator.of(context).pushNamedAndRemoveUntil(
+          AppRoutes.login,
+          (_) => false,
+        );
+        return;
+      }
+
       final destination = await _auth.restore();
 
       if (!mounted) return;
@@ -51,8 +68,11 @@ class _StartupAuthGateState extends State<StartupAuthGate> {
         final customerToken = await _customerStorage.readValidToken();
         if (customerToken != null) {
           try {
-            await _customerAuth.me(customerToken);
+            final identity = await _customerAuth.me(customerToken);
             if (!mounted) return;
+
+            AccountStateReset.run();
+            AccountStateReset.hydrateCustomer(identity);
             mainTab.value = 0;
             Navigator.of(context).pushNamedAndRemoveUntil(
               AppRoutes.home,
@@ -60,7 +80,7 @@ class _StartupAuthGateState extends State<StartupAuthGate> {
             );
             return;
           } on ApiException catch (error) {
-            if (error.statusCode == 401) {
+            if (error.statusCode == 401 || error.statusCode == 403) {
               await _customerStorage.clear();
             } else {
               rethrow;
@@ -69,6 +89,8 @@ class _StartupAuthGateState extends State<StartupAuthGate> {
         }
 
         if (!mounted) return;
+
+        AccountStateReset.run();
         setState(() {
           _showCustomerOnboarding = true;
           _loading = false;
@@ -79,6 +101,7 @@ class _StartupAuthGateState extends State<StartupAuthGate> {
       final route = switch (destination) {
         StaffDestination.rider => AppRoutes.rider,
         StaffDestination.checker => AppRoutes.checker,
+        StaffDestination.master => AppRoutes.master,
       };
 
       Navigator.of(context).pushNamedAndRemoveUntil(
@@ -124,7 +147,7 @@ class _StartupAuthGateState extends State<StartupAuthGate> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.wifi_off_outlined, size: 48),
+                  const Icon(Icons.error_outline, size: 48),
                   const SizedBox(height: 16),
                   const Text(
                     'Tidak dapat memverifikasi sesi',
@@ -132,7 +155,7 @@ class _StartupAuthGateState extends State<StartupAuthGate> {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Periksa koneksi internet lalu coba lagi.',
+                    'Sesi belum dapat divalidasi. Silakan coba lagi atau masuk ulang.',
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 24),
@@ -141,13 +164,29 @@ class _StartupAuthGateState extends State<StartupAuthGate> {
                     child: const Text('Coba Lagi'),
                   ),
                   TextButton(
-                    onPressed: () {
-                      setState(() {
-                        _showCustomerOnboarding = true;
-                        _networkError = false;
-                      });
+                    onPressed: () async {
+                      try {
+                        await SessionLifecycle(_api).clearPreviousSessions();
+
+                        if (!mounted) return;
+
+                        Navigator.of(this.context).pushNamedAndRemoveUntil(
+                          AppRoutes.login,
+                          (_) => false,
+                        );
+                      } catch (_) {
+                        if (!mounted) return;
+
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Sesi lokal belum dapat dibersihkan.',
+                            ),
+                          ),
+                        );
+                      }
                     },
-                    child: const Text('Lanjut sebagai Customer'),
+                    child: const Text('Masuk Ulang'),
                   ),
                 ],
               ),

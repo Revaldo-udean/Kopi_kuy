@@ -18,11 +18,32 @@ class CustomerIdentity {
   final String? fullName;
 
   factory CustomerIdentity.fromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final email = json['email'];
+    final phone = json['phone'];
+    final fullName = json['fullName'];
+
+    if (id is! String || id.trim().isEmpty) {
+      throw const FormatException('Invalid customer ID');
+    }
+
+    if (email is! String || !RegExp(r'^[^@\s]+@[^@\s]+$').hasMatch(email)) {
+      throw const FormatException('Invalid customer email');
+    }
+
+    if (phone is! String || !RegExp(r'^62[0-9]{8,14}$').hasMatch(phone)) {
+      throw const FormatException('Invalid customer phone');
+    }
+
+    if (fullName != null && fullName is! String) {
+      throw const FormatException('Invalid customer name');
+    }
+
     return CustomerIdentity(
-      id: (json['id'] ?? json['customerId'] ?? '').toString(),
-      email: (json['email'] ?? '').toString(),
-      phone: (json['phone'] ?? '').toString(),
-      fullName: json['fullName']?.toString(),
+      id: id,
+      email: email,
+      phone: phone,
+      fullName: fullName as String?,
     );
   }
 }
@@ -33,6 +54,36 @@ class CustomerAuthResult {
     required this.token,
     required this.expiresAt,
   });
+
+  factory CustomerAuthResult.fromJson(Map<String, dynamic> json) {
+    final customer = json['customer'];
+    final token = json['token'];
+    final expiresAt = json['expiresAt'];
+
+    if (customer is! Map<String, dynamic>) {
+      throw const FormatException('Invalid customer response');
+    }
+
+    if (token is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
+      throw const FormatException('Invalid customer session token');
+    }
+
+    if (expiresAt is! String) {
+      throw const FormatException('Invalid customer session expiry');
+    }
+
+    final expiry = DateTime.tryParse(expiresAt);
+
+    if (expiry == null || !DateTime.now().isBefore(expiry)) {
+      throw const FormatException('Expired or invalid customer session');
+    }
+
+    return CustomerAuthResult(
+      customer: CustomerIdentity.fromJson(customer),
+      token: token,
+      expiresAt: expiresAt,
+    );
+  }
 
   final CustomerIdentity customer;
   final String token;
@@ -51,6 +102,13 @@ class CustomerSessionStorage {
   final FlutterSecureStorage _storage;
 
   Future<void> saveSession(CustomerAuthResult result) async {
+    final expiry = DateTime.tryParse(result.expiresAt);
+
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(result.token) ||
+        expiry == null ||
+        !DateTime.now().isBefore(expiry)) {
+      throw const FormatException('Cannot store invalid customer session');
+    }
     await clear();
     try {
       await _storage.write(key: _tokenKey, value: result.token);
@@ -75,6 +133,9 @@ class CustomerSessionStorage {
     final expiryText = await _storage.read(key: _expiryKey);
 
     if (token == null && expiryText == null) {
+      if (await _storage.read(key: _profileKey) != null) {
+        await clear();
+      }
       return null;
     }
 
@@ -91,9 +152,30 @@ class CustomerSessionStorage {
   }
 
   Future<void> clear() async {
-    await _storage.delete(key: _tokenKey);
-    await _storage.delete(key: _expiryKey);
-    await _storage.delete(key: _profileKey);
+    const keys = [_tokenKey, _expiryKey, _profileKey];
+    var failed = false;
+
+    for (final key in keys) {
+      try {
+        await _storage.delete(key: key);
+      } catch (_) {
+        failed = true;
+      }
+    }
+
+    for (final key in keys) {
+      try {
+        if (await _storage.read(key: key) != null) {
+          failed = true;
+        }
+      } catch (_) {
+        failed = true;
+      }
+    }
+
+    if (failed) {
+      throw StateError('Customer session cleanup could not be confirmed');
+    }
   }
 }
 
@@ -118,14 +200,7 @@ class CustomerAuthService {
           'fullName': fullName.trim(),
       },
     );
-    final data = (res['data'] as Map).cast<String, dynamic>();
-    return CustomerAuthResult(
-      customer: CustomerIdentity.fromJson(
-        (data['customer'] as Map).cast<String, dynamic>(),
-      ),
-      token: data['token'].toString(),
-      expiresAt: data['expiresAt'].toString(),
-    );
+    return _parseIssuedSession(res);
   }
 
   Future<CustomerAuthResult> login({
@@ -139,19 +214,43 @@ class CustomerAuthService {
         'password': password,
       },
     );
-    final data = (res['data'] as Map).cast<String, dynamic>();
-    return CustomerAuthResult(
-      customer: CustomerIdentity.fromJson(
-        (data['customer'] as Map).cast<String, dynamic>(),
-      ),
-      token: data['token'].toString(),
-      expiresAt: data['expiresAt'].toString(),
-    );
+    return _parseIssuedSession(res);
+  }
+
+  Future<CustomerAuthResult> _parseIssuedSession(
+    Map<String, dynamic> response,
+  ) async {
+    final data = response['data'];
+
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Invalid authentication response');
+    }
+
+    try {
+      return CustomerAuthResult.fromJson(data);
+    } on FormatException {
+      final token = data['token'];
+
+      if (token is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
+        try {
+          await logout(token);
+        } catch (_) {
+          // Best-effort revocation; server expiry still applies.
+        }
+      }
+
+      rethrow;
+    }
   }
 
   Future<CustomerIdentity> me(String token) async {
     final res = await _api.get('/customer-auth/me', token: token);
-    final data = (res['data'] as Map).cast<String, dynamic>();
+    final data = res['data'];
+
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Invalid customer identity response');
+    }
+
     return CustomerIdentity.fromJson(data);
   }
 

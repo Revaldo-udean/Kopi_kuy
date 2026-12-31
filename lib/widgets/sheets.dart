@@ -19,7 +19,8 @@ Future<void> copyText(BuildContext context, String text, String message) async {
   if (context.mounted) snack(context, message);
 }
 
-Future<T?> _sheet<T>(BuildContext context, Widget Function(BuildContext) builder) {
+Future<T?> _sheet<T>(
+    BuildContext context, Widget Function(BuildContext) builder) {
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -28,7 +29,12 @@ Future<T?> _sheet<T>(BuildContext context, Widget Function(BuildContext) builder
         borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     builder: (ctx) => Padding(
       padding: EdgeInsets.fromLTRB(
-          22, 12, 22, MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 22),
+          22,
+          12,
+          22,
+          MediaQuery.of(ctx).viewInsets.bottom +
+              MediaQuery.of(ctx).padding.bottom +
+              22),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -63,7 +69,8 @@ Widget _title(String t, [String? sub]) => Padding(
                   color: AppColors.coffeeDark)),
           if (sub != null)
             Text(sub,
-                style: const TextStyle(fontSize: 13.5, color: AppColors.textBrown)),
+                style: const TextStyle(
+                    fontSize: 13.5, color: AppColors.textBrown)),
         ],
       ),
     );
@@ -77,7 +84,8 @@ Widget _primaryButton(String label, VoidCallback onTap) => SizedBox(
           backgroundColor: AppColors.coffeeDark,
           foregroundColor: AppColors.white,
           elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
         ),
         child: Text(label),
@@ -137,9 +145,18 @@ void showHelpSheet(BuildContext context) {
         );
 
     const faqs = [
-      ('Kapan pesananku sampai?', 'Rata-rata 5 sampai 10 menit. Pantau di Peta langsung atau Pelacakan.'),
-      ('Bagaimana refund bekerja?', 'Jika pesanan dibatalkan setelah bayar, dana kembali otomatis ke metode bayar asal maksimal 1x24 jam.'),
-      ('Apa itu Kuy Bareng!?', 'Patungan otomatis: tiap anggota membayar menu miliknya sendiri tanpa ongkos tambahan.'),
+      (
+        'Kapan pesananku sampai?',
+        'Rata-rata 5 sampai 10 menit. Pantau di Peta langsung atau Pelacakan.'
+      ),
+      (
+        'Bagaimana refund bekerja?',
+        'Jika pesanan dibatalkan setelah bayar, dana kembali otomatis ke metode bayar asal maksimal 1x24 jam.'
+      ),
+      (
+        'Apa itu Kuy Bareng!?',
+        'Patungan otomatis: tiap anggota membayar menu miliknya sendiri tanpa ongkos tambahan.'
+      ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,21 +167,26 @@ void showHelpSheet(BuildContext context) {
         const SizedBox(height: 6),
         const Text('Pertanyaan umum',
             style: TextStyle(
-                fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.coffeeDark)),
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.coffeeDark)),
         for (final f in faqs)
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             shape: const Border(),
             collapsedShape: const Border(),
             title: Text(f.$1,
-                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+                style: const TextStyle(
+                    fontSize: 14.5, fontWeight: FontWeight.w700)),
             childrenPadding: const EdgeInsets.only(bottom: 10),
             children: [
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(f.$2,
                     style: const TextStyle(
-                        fontSize: 13.5, height: 1.4, color: AppColors.textBrown)),
+                        fontSize: 13.5,
+                        height: 1.4,
+                        color: AppColors.textBrown)),
               ),
             ],
           ),
@@ -177,9 +199,24 @@ void showHelpSheet(BuildContext context) {
 void showNotificationsSheet(BuildContext context) {
   _sheet(context, (ctx) {
     const list = [
-      (Icons.local_cafe_outlined, 'Pesanan KK-0291 selesai', '+52 poin masuk ke saldomu', '09.30'),
-      (Icons.local_offer_outlined, 'Kupon baru: KUYHEMAT', 'Potongan Rp5.000 untuk pesananmu', 'Kemarin'),
-      (Icons.group_outlined, 'Lutfi mengajakmu Kuy Bareng!', 'Ruang KUY7Q2 menunggu menumu', 'Kemarin'),
+      (
+        Icons.local_cafe_outlined,
+        'Pesanan KK-0291 selesai',
+        '+52 poin masuk ke saldomu',
+        '09.30'
+      ),
+      (
+        Icons.local_offer_outlined,
+        'Kupon baru: KUYHEMAT',
+        'Potongan Rp5.000 untuk pesananmu',
+        'Kemarin'
+      ),
+      (
+        Icons.group_outlined,
+        'Lutfi mengajakmu Kuy Bareng!',
+        'Ruang KUY7Q2 menunggu menumu',
+        'Kemarin'
+      ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -213,7 +250,8 @@ void showNotificationsSheet(BuildContext context) {
                   ),
                 ),
                 Text(n.$4,
-                    style: const TextStyle(fontSize: 12, color: AppColors.textBrown)),
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.textBrown)),
               ],
             ),
           ),
@@ -254,7 +292,9 @@ void showPointsHistorySheet(BuildContext context) {
                       style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
-                          color: e.delta > 0 ? AppColors.green : AppColors.danger)),
+                          color: e.delta > 0
+                              ? AppColors.green
+                              : AppColors.danger)),
                 ],
               ),
             ),
@@ -350,13 +390,16 @@ void showDeliveryPointSheet(BuildContext context) {
                   color: const Color(0xFFFCF3E4),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                      color: selected == i ? AppColors.amber : Colors.transparent,
+                      color:
+                          selected == i ? AppColors.amber : Colors.transparent,
                       width: 2),
                 ),
                 child: Row(
                   children: [
                     Icon(Icons.location_on_outlined,
-                        color: selected == i ? AppColors.amber : AppColors.textBrown),
+                        color: selected == i
+                            ? AppColors.amber
+                            : AppColors.textBrown),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -412,12 +455,14 @@ void showCouponSheet(BuildContext context) {
                 color: const Color(0xFFFCF3E4),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                    color: cart.coupon == c ? AppColors.amber : Colors.transparent,
+                    color:
+                        cart.coupon == c ? AppColors.amber : Colors.transparent,
                     width: 2),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.local_offer_outlined, color: AppColors.amberDark),
+                  const Icon(Icons.local_offer_outlined,
+                      color: AppColors.amberDark),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -498,22 +543,18 @@ void showSettingsSheet(BuildContext context) {
 
 // ---------------------------------------------------------------- Lupa sandi
 void showForgotPasswordSheet(BuildContext context) {
-  final controller = TextEditingController();
   _sheet(context, (ctx) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _title('Lupa kata sandi',
-            'Masukkan email atau nomor HP, kami kirim tautan untuk mengatur ulang.'),
-        TextField(controller: controller, decoration: _input('Email atau nomor HP')),
+        _title(
+          'Lupa kata sandi',
+          'Pemulihan kata sandi otomatis belum tersedia. '
+              'Tidak ada tautan reset yang akan dikirim.',
+        ),
         const SizedBox(height: 16),
-        _primaryButton('Kirim tautan reset', () {
-          if (controller.text.trim().isEmpty) {
-            snack(context, 'Isi email atau nomor HP dulu');
-            return;
-          }
+        _primaryButton('Kembali', () {
           Navigator.pop(ctx);
-          snack(context, 'Tautan reset dikirim ke ${controller.text.trim()}');
         }),
       ],
     );

@@ -19,7 +19,7 @@ class ApiClient {
 
   String get baseUrl => const String.fromEnvironment(
         'API_BASE_URL',
-        defaultValue: 'http://127.0.0.1:3000/api/v1',
+        defaultValue: 'https://api.dayathree.my.id/api/v1',
       );
 
   Uri _uri(String path, [Map<String, String>? query]) {

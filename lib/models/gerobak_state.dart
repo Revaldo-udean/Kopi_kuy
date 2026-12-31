@@ -30,6 +30,14 @@ class GerobakState extends ChangeNotifier {
   bool antarKuy = false;
 
   /// Mulai pesanan Antar Kuy baru (hitung mundur dari awal, gerobak belum dipilih).
+  void resetAccountState() {
+    gerobak = null;
+    deadline = DateTime.now().add(timeout);
+    cancelled = false;
+    antarKuy = false;
+    notifyListeners();
+  }
+
   void start() {
     gerobak = null;
     cancelled = false;

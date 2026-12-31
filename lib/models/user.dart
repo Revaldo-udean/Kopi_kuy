@@ -47,6 +47,15 @@ class UserProfile extends ChangeNotifier {
     return b.toString();
   }
 
+  void resetAccountState() {
+    photo = null;
+    name = '';
+    phone = '';
+    points = 0;
+    history.clear();
+    notifyListeners();
+  }
+
   void setPhoto(Uint8List? b) {
     photo = b;
     notifyListeners();

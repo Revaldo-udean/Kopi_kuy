@@ -6,6 +6,8 @@ import '../../core/services/auth_service.dart';
 import '../../core/services/auth_coordinator.dart';
 import '../../core/services/customer_auth_service.dart';
 import '../../core/services/session_storage.dart';
+import '../../core/services/session_lifecycle.dart';
+import '../../core/services/account_state_reset.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../checker/checker_widgets.dart' show checkerTab;
@@ -31,6 +33,7 @@ class _LoginScreenState extends State<LoginScreen> {
   late final AuthCoordinator _auth = AuthCoordinator(
     auth: AuthService(_api),
     storage: SessionStorage(),
+    lifecycle: SessionLifecycle(_api),
   );
   bool _loginLoading = false;
 
@@ -76,10 +79,34 @@ class _LoginScreenState extends State<LoginScreen> {
           identifier: _id.text.trim(),
           password: _password.text,
         );
-        await _customerStorage.saveSession(result);
+        try {
+          final identity = await _customerAuth.me(result.token);
+
+          if (identity.id != result.customer.id) {
+            throw const FormatException('Customer identity mismatch');
+          }
+
+          await SessionLifecycle(_api).clearPreviousSessions();
+          await _customerStorage.saveSession(
+            CustomerAuthResult(
+              customer: identity,
+              token: result.token,
+              expiresAt: result.expiresAt,
+            ),
+          );
+          AccountStateReset.hydrateCustomer(identity);
+        } catch (_) {
+          try {
+            await _customerAuth.logout(result.token);
+          } catch (_) {
+            // Best-effort revocation.
+          }
+          rethrow;
+        }
         if (!mounted) return;
         mainTab.value = 0;
-        Navigator.pushReplacementNamed(context, AppRoutes.home);
+        Navigator.of(context)
+            .pushNamedAndRemoveUntil(AppRoutes.home, (_) => false);
       } on ApiException catch (error) {
         if (!mounted) return;
         snack(
@@ -114,13 +141,22 @@ class _LoginScreenState extends State<LoginScreen> {
       switch (destination) {
         case StaffDestination.rider:
           riderTab.value = 0;
-          Navigator.pushReplacementNamed(context, AppRoutes.rider);
+          Navigator.of(context)
+              .pushNamedAndRemoveUntil(AppRoutes.rider, (_) => false);
           break;
         case StaffDestination.checker:
           checkerTab.value = 0;
-          Navigator.pushReplacementNamed(context, AppRoutes.checker);
+          Navigator.of(context)
+              .pushNamedAndRemoveUntil(AppRoutes.checker, (_) => false);
+          break;
+        case StaffDestination.master:
+          Navigator.of(context)
+              .pushNamedAndRemoveUntil(AppRoutes.master, (_) => false);
           break;
       }
+    } on UnsupportedStaffRoleException {
+      if (!mounted) return;
+      snack(context, 'Role akun petugas tidak memiliki akses.');
     } on ApiException catch (error) {
       if (!mounted) return;
       snack(
@@ -142,7 +178,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void _ssoSheet() {
     snack(
       context,
-      'Login demo petugas dinonaktifkan. Gunakan akun staf resmi.',
+      'SSO belum tersedia. Gunakan email dan kata sandi akun staf resmi.',
     );
   }
 
@@ -291,11 +327,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             onPressed: () {
                               snack(
                                 context,
-                                'Login Google belum tersedia.',
+                                'Login Google belum tersedia. Gunakan email atau nomor HP dan kata sandi.',
                               );
                             },
                             icon: const GoogleLogo(size: 22),
-                            label: const Text('Masuk dengan Google'),
+                            label: const Text('Google (belum tersedia)'),
                             style: OutlinedButton.styleFrom(
                               backgroundColor: AppColors.googleBg,
                               foregroundColor: AppColors.navy,
@@ -333,14 +369,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     onTap: _ssoSheet,
                     child: Text.rich(
                       TextSpan(
-                        text: 'Masuk dengan ',
+                        text: 'Login ',
                         style: jakarta.copyWith(fontSize: 14),
                         children: [
                           TextSpan(
                               text: 'SSO',
                               style: jakarta.copyWith(
                                   fontSize: 14, fontWeight: FontWeight.w800)),
-                          const TextSpan(text: ' yang telah diberikan'),
+                          const TextSpan(text: ' (belum tersedia)'),
                         ],
                       ),
                     ),

@@ -135,6 +135,22 @@ class RiderState extends ChangeNotifier {
     return null;
   }
 
+  void resetAccountState() {
+    photo = null;
+    name = '';
+    phone = '';
+    cart = '';
+    cartFromBackend = false;
+    active = false;
+    notifOn = true;
+    cardSent = false;
+    morningDone = false;
+    eveningDone = false;
+    points = 0;
+    notifications.clear();
+    notifyListeners();
+  }
+
   void setPhoto(Uint8List? b) {
     photo = b;
     notifyListeners();

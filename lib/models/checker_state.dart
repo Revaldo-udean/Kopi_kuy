@@ -250,6 +250,17 @@ class CheckerState extends ChangeNotifier {
   int get totalPending =>
       pendingStock + pendingRefill + pendingReports + pendingAbsen;
 
+  void resetAccountState() {
+    photo = null;
+    name = '';
+    phone = '';
+    assignedWarehouseCode = null;
+    notifOn = true;
+    qrMorning = null;
+    qrEvening = null;
+    notifyListeners();
+  }
+
   void setPhoto(Uint8List? b) {
     photo = b;
     notifyListeners();

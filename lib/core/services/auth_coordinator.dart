@@ -1,33 +1,41 @@
 import 'api_client.dart';
 import 'auth_service.dart';
 import 'session_storage.dart';
+import 'session_lifecycle.dart';
+import 'account_state_reset.dart';
+
+class UnsupportedStaffRoleException implements Exception {
+  const UnsupportedStaffRoleException();
+}
 
 enum StaffDestination {
   rider,
   checker,
+  master,
 }
 
 class AuthCoordinator {
   AuthCoordinator({
     required this.auth,
     required this.storage,
+    this.lifecycle,
   });
 
   final AuthService auth;
   final SessionStorage storage;
+  final SessionLifecycle? lifecycle;
 
   StaffDestination _destinationFor(StaffIdentity identity) {
-    final rider = identity.hasRole('RIDER');
-    final checker = identity.hasRole('CHECKER');
-
-    // Fail closed when no role or ambiguous roles exist.
-    if (rider == checker) {
-      throw StateError('Unsupported or ambiguous staff role');
+    if (identity.roles.length != 1) {
+      throw const UnsupportedStaffRoleException();
     }
 
-    return rider
-        ? StaffDestination.rider
-        : StaffDestination.checker;
+    return switch (identity.roles.single) {
+      'RIDER' => StaffDestination.rider,
+      'CHECKER' => StaffDestination.checker,
+      'ADMIN' => StaffDestination.master,
+      _ => throw const UnsupportedStaffRoleException(),
+    };
   }
 
   Future<StaffDestination> login({
@@ -47,7 +55,9 @@ class AuthCoordinator {
       final identity = await auth.me(session.token);
       final destination = _destinationFor(identity);
 
+      await lifecycle?.clearPreviousSessions();
       await storage.save(session);
+      AccountStateReset.hydrateStaff(identity);
 
       return destination;
     } catch (_) {
@@ -72,11 +82,24 @@ class AuthCoordinator {
 
     try {
       final identity = await auth.me(token);
-      return _destinationFor(identity);
+      final destination = _destinationFor(identity);
+
+      AccountStateReset.run();
+      AccountStateReset.hydrateStaff(identity);
+
+      return destination;
+    } on UnsupportedStaffRoleException {
+      try {
+        await auth.logout(token);
+      } catch (_) {
+        // Best-effort revocation.
+      } finally {
+        await storage.clear();
+      }
+      return null;
     } on ApiException catch (error) {
       // Only confirmed invalid sessions are removed.
-      if (error.statusCode == 401 ||
-          error.statusCode == 403) {
+      if (error.statusCode == 401 || error.statusCode == 403) {
         await storage.clear();
         return null;
       }

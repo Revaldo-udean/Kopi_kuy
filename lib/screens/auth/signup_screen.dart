@@ -5,7 +5,6 @@ import '../../core/services/api_client.dart';
 import '../../core/services/customer_auth_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/routes/app_routes.dart';
-import '../../models/user.dart';
 import '../../widgets/back_arrow.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/topo_background.dart';
@@ -27,7 +26,6 @@ class _SignupScreenState extends State<SignupScreen> {
   final _confirm = TextEditingController();
   final _api = ApiClient();
   late final CustomerAuthService _customerAuth = CustomerAuthService(_api);
-  final _customerStorage = CustomerSessionStorage();
   bool _loading = false;
 
   @override
@@ -66,14 +64,16 @@ class _SignupScreenState extends State<SignupScreen> {
         phone: _phone.text.trim(),
         password: _pass.text,
       );
-      await _customerStorage.saveSession(result);
-      UserProfile.instance.update(
-        newName: result.customer.fullName,
-        newPhone: result.customer.phone,
-      );
+      try {
+        await _customerAuth.logout(result.token);
+      } catch (_) {
+        // Registration succeeded; do not persist the issued session.
+        // Server expiry remains an independent safeguard.
+      }
       if (!mounted) return;
       snack(context, 'Akun berhasil dibuat, silakan masuk');
-      Navigator.pushReplacementNamed(context, AppRoutes.login);
+      Navigator.of(context)
+          .pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
     } on ApiException catch (error) {
       if (!mounted) return;
       snack(

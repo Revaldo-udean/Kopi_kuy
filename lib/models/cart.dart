@@ -135,6 +135,16 @@ class Cart extends ChangeNotifier {
     notifyListeners();
   }
 
+  void resetAccountState() {
+    _invalidateCheckout();
+    _items.clear();
+    coupon = null;
+    pointName = '';
+    pointAddress = '';
+    note = '';
+    notifyListeners();
+  }
+
   void clear() {
     _invalidateCheckout();
     _items.clear();

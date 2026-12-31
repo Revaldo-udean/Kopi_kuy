@@ -1,3 +1,4 @@
+import 'protected_route_gate.dart';
 import 'package:flutter/material.dart';
 
 import '../../screens/auth/login_screen.dart';
@@ -58,33 +59,102 @@ class AppRoutes {
   static const String petugas = '/petugas';
 
   static Map<String, WidgetBuilder> get pages => {
-    splash: (_) => const SplashScreen(),
-    welcome: (_) => const WelcomeScreen(),
-    login: (_) => const LoginScreen(),
-    signup: (_) => const SignupScreen(),
-    home: (_) => const MainShell(),
-    menu: (_) => const MenuGerobakScreen(),
-    pilihGerobak: (_) => const PilihGerobakScreen(),
-    cart: (_) => const CartScreen(),
-    payment: (_) => const PaymentMethodScreen(),
-    qris: (_) => const QrisScreen(),
-    status: (_) => const PaymentStatusScreen(),
-    editProfile: (_) => const EditProfileScreen(),
-    live: (_) => const LiveMapScreen(),
-    cancelled: (_) => const CancelledScreen(),
-    orderDetail: (_) => const OrderDetailScreen(),
-    orderDetailDone: (_) => const OrderDetailScreen(refunded: true),
-    tracking: (_) => const TrackingScreen(),
-    chat: (_) => const ChatScreen(),
-    rating: (_) => const RatingScreen(),
-    room: (_) => const RoomScreen(),
-    split: (_) => const SplitBillScreen(),
-    members: (_) => const ManageMembersScreen(),
-    groupRefund: (_) => const GroupRefundScreen(),
-    groupRefundDone: (_) => const GroupRefundScreen(refunded: true),
-    rider: (_) => const RiderShell(),
-    checker: (_) => const CheckerShell(),
-    master: (_) => const MasterShell(),
-    petugas: (_) => const PetugasOpenScreen(),
-  };
+        splash: (_) => const SplashScreen(),
+        welcome: (_) => const WelcomeScreen(),
+        login: (_) => const LoginScreen(),
+        signup: (_) => const SignupScreen(),
+        home: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const MainShell(),
+            ),
+        menu: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const MenuGerobakScreen(),
+            ),
+        pilihGerobak: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const PilihGerobakScreen(),
+            ),
+        cart: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const CartScreen(),
+            ),
+        payment: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const PaymentMethodScreen(),
+            ),
+        qris: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const QrisScreen(),
+            ),
+        status: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const PaymentStatusScreen(),
+            ),
+        editProfile: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const EditProfileScreen(),
+            ),
+        live: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const LiveMapScreen(),
+            ),
+        cancelled: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const CancelledScreen(),
+            ),
+        orderDetail: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const OrderDetailScreen(),
+            ),
+        orderDetailDone: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const OrderDetailScreen(refunded: true),
+            ),
+        tracking: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const TrackingScreen(),
+            ),
+        chat: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const ChatScreen(),
+            ),
+        rating: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const RatingScreen(),
+            ),
+        room: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const RoomScreen(),
+            ),
+        split: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const SplitBillScreen(),
+            ),
+        members: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const ManageMembersScreen(),
+            ),
+        groupRefund: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const GroupRefundScreen(),
+            ),
+        groupRefundDone: (_) => ProtectedRouteGate(
+              requiredRole: 'CUSTOMER',
+              builder: (_) => const GroupRefundScreen(refunded: true),
+            ),
+        rider: (_) => ProtectedRouteGate(
+              requiredRole: 'RIDER',
+              builder: (_) => const RiderShell(),
+            ),
+        checker: (_) => ProtectedRouteGate(
+              requiredRole: 'CHECKER',
+              builder: (_) => const CheckerShell(),
+            ),
+        master: (_) => ProtectedRouteGate(
+              requiredRole: 'ADMIN',
+              builder: (_) => const MasterShell(),
+            ),
+        petugas: (_) => const PetugasOpenScreen(),
+      };
 }
