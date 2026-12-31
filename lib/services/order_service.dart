@@ -2,6 +2,68 @@ import '../core/services/api_client.dart';
 import '../core/services/customer_auth_service.dart';
 import '../models/cart.dart';
 import '../models/menu_item.dart';
+import 'checkout_preflight.dart';
+
+class CustomerOrderItemRecord {
+  const CustomerOrderItemRecord._({
+    required this.productId,
+    required this.sku,
+    required this.qty,
+  });
+
+  final String productId;
+  final String sku;
+  final int qty;
+
+  static List<CustomerOrderItemRecord> parseItems(Object? raw) {
+    if (raw is! List || raw.isEmpty) {
+      return const [];
+    }
+
+    final result = <CustomerOrderItemRecord>[];
+    final ids = <String>{};
+    final skus = <String>{};
+    final uuid = RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    );
+
+    for (final entry in raw) {
+      if (entry is! Map<String, dynamic>) {
+        return const [];
+      }
+
+      final id = entry['productId'];
+      final sku = entry['sku'];
+      final qty = entry['qty'];
+
+      if (id is! String ||
+          !uuid.hasMatch(id) ||
+          sku is! String ||
+          sku.isEmpty ||
+          sku != sku.trim() ||
+          sku.length > 64 ||
+          qty is! int ||
+          qty <= 0 ||
+          qty > 9007199254740991) {
+        return const [];
+      }
+
+      final normalizedId = id.toLowerCase();
+
+      if (!ids.add(normalizedId) || !skus.add(sku)) {
+        return const [];
+      }
+
+      result.add(CustomerOrderItemRecord._(
+        productId: normalizedId,
+        sku: sku,
+        qty: qty,
+      ));
+    }
+
+    return List<CustomerOrderItemRecord>.unmodifiable(result);
+  }
+}
 
 class CustomerOrderRecord {
   const CustomerOrderRecord({
@@ -16,6 +78,7 @@ class CustomerOrderRecord {
     required this.totalAmount,
     required this.itemsSummary,
     required this.createdAtLabel,
+    this.items = const [],
     this.note,
   });
 
@@ -29,6 +92,9 @@ class CustomerOrderRecord {
   final int discount;
   final int totalAmount;
   final String itemsSummary;
+  final List<CustomerOrderItemRecord> items;
+
+  bool get hasStructuredItems => items.isNotEmpty;
   final String createdAtLabel;
   final String? note;
 
@@ -59,9 +125,11 @@ class CustomerOrderRecord {
     if (rawItems is List) {
       for (final raw in rawItems) {
         if (raw is Map<String, dynamic>) {
-          final qty = (raw['qty'] as num?)?.toInt() ?? 1;
-          final name = (raw['name'] as String?) ?? 'Menu';
-          parts.add('${qty}x $name');
+          final qty = raw['qty'];
+          final name = raw['name'];
+          if (qty is int && qty > 0 && name is String && name.isNotEmpty) {
+            parts.add('${qty}x $name');
+          }
         }
       }
     }
@@ -85,6 +153,7 @@ class CustomerOrderRecord {
       totalAmount: (json['totalAmount'] as num?)?.toInt() ?? 0,
       itemsSummary: parts.isEmpty ? 'Pesanan Kopi Kuy' : parts.join(', '),
       createdAtLabel: dateLabel,
+      items: CustomerOrderItemRecord.parseItems(rawItems),
       note: json['note'] as String?,
     );
   }
@@ -101,9 +170,8 @@ class OrderService {
     final res = await _api.get('/menu');
     final rawItems = res['items'];
     if (rawItems is List) {
-      final mapped = rawItems
-          .whereType<Map<String, dynamic>>()
-          .toList(growable: false);
+      final mapped =
+          rawItems.whereType<Map<String, dynamic>>().toList(growable: false);
       applyBackendMenuCatalog(mapped);
     }
   }
@@ -147,6 +215,81 @@ class OrderService {
       return CustomerOrderRecord.fromJson(rawOrder);
     }
     return null;
+  }
+
+  /// Submit the immutable demand approved by checkout preflight.
+  /// Never reread mutable cart state or substitute another session.
+  Future<CustomerOrderRecord?> createPreparedOrder({
+    required CheckoutPreflightResult prepared,
+    required String pointName,
+    required String pointAddress,
+    required String note,
+    required String? couponCode,
+    required String idempotencyKey,
+  }) async {
+    if (prepared.token.trim().isEmpty ||
+        prepared.demand.isEmpty ||
+        prepared.productIds.length != prepared.demand.length ||
+        prepared.eligibility.pushcarts.isEmpty ||
+        idempotencyKey.trim().isEmpty ||
+        (prepared.channel != 'ANTAR_KUY' &&
+            prepared.channel != 'PICKUP_OR_DIRECT')) {
+      throw ArgumentError('Invalid prepared checkout');
+    }
+
+    final itemsPayload = <Map<String, dynamic>>[];
+
+    final seenIds = <String>{};
+    final uuid = RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    );
+
+    for (final entry in prepared.demand.entries) {
+      final productId = prepared.productIds[entry.key];
+
+      if (productId == null ||
+          !uuid.hasMatch(productId) ||
+          !seenIds.add(productId.toLowerCase()) ||
+          entry.key.trim().isEmpty ||
+          entry.key != entry.key.trim() ||
+          entry.key.length > 64 ||
+          entry.value <= 0 ||
+          entry.value > 9007199254740991) {
+        throw ArgumentError('Invalid prepared order item');
+      }
+
+      itemsPayload.add({
+        'productId': productId.toLowerCase(),
+        'sku': entry.key,
+        'qty': entry.value,
+      });
+    }
+
+    final response = await _api.post(
+      '/orders',
+      token: prepared.token,
+      extraHeaders: {
+        'X-Idempotency-Key': idempotencyKey,
+      },
+      body: {
+        'channel': prepared.channel,
+        'pointName': pointName,
+        'pointAddress': pointAddress,
+        'note': note,
+        if (couponCode != null) 'couponCode': couponCode,
+        'items': itemsPayload,
+      },
+    );
+
+    final rawOrder = response['order'];
+
+    if (rawOrder is! Map<String, dynamic>) return null;
+
+    final rawId = rawOrder['id'];
+
+    if (rawId is! String || rawId.trim().isEmpty) return null;
+
+    return CustomerOrderRecord.fromJson(rawOrder);
   }
 
   Future<List<CustomerOrderRecord>> fetchMyOrders() async {

@@ -4,8 +4,8 @@ import '../../core/routes/app_routes.dart';
 import '../../core/services/api_client.dart';
 import '../../services/kuy_bareng_service.dart';
 import '../../core/theme/app_colors.dart';
-import '../../models/cart.dart';
-import '../../models/menu_item.dart';
+import '../../models/menu_item.dart' show rupiah;
+
 import '../../widgets/flow_header.dart';
 
 class _Member {
@@ -110,11 +110,14 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final displayCode = _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? '-';
+    final displayCode =
+        _remoteRoom?.roomCode ?? KuyBarengService.activeRoomCode ?? '-';
     final activeMembers = _remoteRoom != null
         ? _remoteRoom!.members
             .map((m) => _Member(
-                  m.displayName.isNotEmpty ? m.displayName[0].toUpperCase() : 'P',
+                  m.displayName.isNotEmpty
+                      ? m.displayName[0].toUpperCase()
+                      : 'P',
                   m.displayName,
                   m.subtotal,
                   m.isHost ? AppColors.amber : AppColors.green,
@@ -123,7 +126,8 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
                 ))
             .toList(growable: false)
         : const <_Member>[];
-    final totalRoom = _remoteRoom != null ? rupiah(_remoteRoom!.totalAmount) : rupiah(0);
+    final totalRoom =
+        _remoteRoom != null ? rupiah(_remoteRoom!.totalAmount) : rupiah(0);
     return Scaffold(
       backgroundColor: AppColors.yellow,
       body: Column(
@@ -216,26 +220,22 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
             padding: EdgeInsets.fromLTRB(
                 16, 0, 16, MediaQuery.of(context).padding.bottom + 14),
             child: GestureDetector(
-              onTap: () {
-                // Bagianku = 1x Aren Latte (Rp18.000)
-                Cart.instance.clear();
-                Cart.instance.add(menuItems[0]);
-                Navigator.pushNamed(context, AppRoutes.payment);
-              },
+              // Group checkout remains disabled until DEV-12.
+              onTap: null,
               child: Container(
                 height: 58,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(22),
                   gradient: const LinearGradient(
-                      colors: [Color(0xFFDB8E3C), Color(0xFFB8651B)]),
+                      colors: [Color(0xFFAAA39A), Color(0xFF8D857C)]),
                 ),
                 child: const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(Icons.qr_code_2, color: AppColors.white),
                     SizedBox(width: 8),
-                    Text('Bayar Bagianku Rp18.000',
+                    Text('Pembayaran belum tersedia',
                         style: TextStyle(
                             color: AppColors.white,
                             fontSize: 17,

@@ -6,7 +6,10 @@ import '../../core/services/customer_auth_service.dart';
 import '../../services/order_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/cart.dart';
-import '../../models/menu_item.dart';
+import '../../models/catalog_state.dart';
+import '../../models/menu_item.dart' show rupiah;
+import '../../services/catalog_service.dart';
+import '../../services/reorder_service.dart';
 import '../../models/nav_state.dart';
 import '../../models/user.dart';
 import '../../widgets/sheets.dart';
@@ -26,33 +29,34 @@ const _orders = [
   _Order('KK-0277', '25 Okt 2026, 13.05 · QRIS', 'Bagianmu: 1x Kopi Susu',
       'Rp15.000', 'Selesai',
       kuyBareng: true),
-  _Order('KK-0260', '22 Okt 2026, 08.40 · QRIS', '1x Americano',
-      'Rp12.000', 'Dibatalkan'),
-  _Order(
-      'KK-0255',
-      '19 Okt 2026, 10.15 · QRIS',
-      '2x Aren Latte, 1x Ice Chocolate',
-      'Rp52.000',
-      'Refund diproses',
+  _Order('KK-0260', '22 Okt 2026, 08.40 · QRIS', '1x Americano', 'Rp12.000',
+      'Dibatalkan'),
+  _Order('KK-0255', '19 Okt 2026, 10.15 · QRIS',
+      '2x Aren Latte, 1x Ice Chocolate', 'Rp52.000', 'Refund diproses',
       route: AppRoutes.orderDetail),
-  _Order(
-      'KK-0249',
-      '17 Okt 2026, 15.30 · QRIS',
-      '2x Aren Latte, 1x Ice Chocolate',
-      'Rp52.000',
-      'Refund berhasil',
+  _Order('KK-0249', '17 Okt 2026, 15.30 · QRIS',
+      '2x Aren Latte, 1x Ice Chocolate', 'Rp52.000', 'Refund berhasil',
       route: AppRoutes.orderDetailDone),
-  _Order('KK-0243', '15 Okt 2026, 12.00 · QRIS',
-      'Bagianmu: 1x Aren Latte', 'Rp18.000', 'Refund diproses',
+  _Order('KK-0243', '15 Okt 2026, 12.00 · QRIS', 'Bagianmu: 1x Aren Latte',
+      'Rp18.000', 'Refund diproses',
       kuyBareng: true, route: AppRoutes.groupRefund),
-  _Order('KK-0238', '12 Okt 2026, 16.45 · QRIS',
-      'Bagianmu: 1x Aren Latte', 'Rp18.000', 'Refund berhasil',
+  _Order('KK-0238', '12 Okt 2026, 16.45 · QRIS', 'Bagianmu: 1x Aren Latte',
+      'Rp18.000', 'Refund berhasil',
       kuyBareng: true, route: AppRoutes.groupRefundDone),
 ];
 
 /// Riwayat Belanja: kartu poin + filter + daftar pesanan.
 class HistoryScreen extends StatefulWidget {
-  const HistoryScreen({super.key});
+  const HistoryScreen({
+    super.key,
+    this.catalogState,
+    this.readHistoryToken,
+    this.loadHistory,
+  });
+
+  final CatalogState? catalogState;
+  final Future<String?> Function()? readHistoryToken;
+  final Future<Map<String, dynamic>> Function(String token)? loadHistory;
 
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
@@ -62,12 +66,40 @@ class _HistoryScreenState extends State<HistoryScreen> {
   String _filter = 'Semua';
   bool _hasCustomerSession = false;
   List<_Order> _remoteOrders = const [];
+  Map<_Order, CustomerOrderRecord> _historyRecords = const {};
+  String? _historySession;
+  int _historyGeneration = 0;
+  bool _reordering = false;
+  int? _reorderGeneration;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadRemoteOrders();
+  Future<String?> _readHistoryToken() {
+    return widget.readHistoryToken?.call() ??
+        CustomerSessionStorage().readValidToken();
   }
+
+  Future<Map<String, dynamic>> _fetchHistory(String token) async {
+    final loader = widget.loadHistory;
+
+    if (loader != null) {
+      return loader(token);
+    }
+
+    final api = ApiClient();
+
+    try {
+      return await api.get('/orders/my', token: token);
+    } finally {
+      api.close();
+    }
+  }
+
+  late final ReorderService _reorderService = ReorderService(
+    cart: Cart.instance,
+    catalog: widget.catalogState ?? sharedCatalogState,
+    readToken: _readHistoryToken,
+    isActive: () =>
+        mounted && _reordering && _reorderGeneration == _historyGeneration,
+  );
 
   @override
   void didChangeDependencies() {
@@ -76,42 +108,83 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Future<void> _loadRemoteOrders() async {
-    final token = await CustomerSessionStorage().readValidToken();
+    final generation = ++_historyGeneration;
+
+    bool current() => mounted && generation == _historyGeneration;
+
     if (!mounted) return;
-    if (token == null || token.isEmpty) {
-      setState(() {
-        _hasCustomerSession = false;
-        _remoteOrders = const [];
-      });
-      return;
-    }
 
     setState(() {
       _hasCustomerSession = true;
+      _remoteOrders = const [];
+      _historyRecords = const {};
+      _historySession = null;
     });
 
-    final api = ApiClient();
     try {
-      final svc = OrderService(api);
-      try { await svc.syncMenuCatalog(); } catch (_) {}
-      final orders = await svc.fetchMyOrders();
-      if (!mounted) return;
-      final mapped = orders
-          .map((o) => _Order(
-                o.orderNumber,
-                o.status,
-                o.itemsSummary.isNotEmpty ? o.itemsSummary : o.pointName,
-                rupiah(o.totalAmount),
-                o.status,
-                kuyBareng: o.channel.toUpperCase().contains('BARENG'),
-              ))
-          .toList(growable: false);
-      setState(() => _remoteOrders = mapped);
+      final token = await _readHistoryToken();
+
+      if (!current()) return;
+
+      if (token == null || token.trim().isEmpty) {
+        setState(() {
+          _hasCustomerSession = false;
+        });
+        return;
+      }
+
+      // Bind the request to the captured session.
+      final response = await _fetchHistory(token);
+
+      if (!current()) return;
+
+      final latestToken = await _readHistoryToken();
+
+      if (!current() || latestToken != token) return;
+
+      final orders = _parseAuthoritativeHistory(response);
+
+      final records = <_Order, CustomerOrderRecord>{};
+
+      for (final order in orders) {
+        final entry = _Order(
+          order.orderNumber,
+          order.status,
+          order.itemsSummary.isNotEmpty ? order.itemsSummary : order.pointName,
+          rupiah(order.totalAmount),
+          order.status,
+          kuyBareng: order.channel.toUpperCase().contains('BARENG'),
+        );
+
+        records[entry] = order;
+      }
+
+      setState(() {
+        _remoteOrders = List.unmodifiable(records.keys);
+        _historyRecords = Map.unmodifiable(records);
+        _historySession = token;
+      });
     } catch (_) {
-      if (mounted) setState(() => _remoteOrders = const []);
-    } finally {
-      api.close();
+      if (current()) {
+        setState(() {
+          _remoteOrders = const [];
+          _historyRecords = const {};
+          _historySession = null;
+        });
+      }
     }
+  }
+
+  List<CustomerOrderRecord> _parseAuthoritativeHistory(
+    Map<String, dynamic> res,
+  ) {
+    final rawOrders = res['orders'];
+    if (rawOrders is! List) return const <CustomerOrderRecord>[];
+
+    return rawOrders
+        .whereType<Map<String, dynamic>>()
+        .map(CustomerOrderRecord.fromJson)
+        .toList(growable: false);
   }
 
   @override
@@ -135,7 +208,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
               children: [
                 GestureDetector(
                   onTap: () => mainTab.value = 0,
-                  child: const Icon(Icons.arrow_back, color: AppColors.coffeeDark),
+                  child:
+                      const Icon(Icons.arrow_back, color: AppColors.coffeeDark),
                 ),
                 const SizedBox(width: 18),
                 const Text('Riwayat Belanja',
@@ -199,119 +273,190 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Widget _pointsCard() {
     return ListenableBuilder(
-      listenable: UserProfile.instance,
-      builder: (context, _) => Container(
-      margin: const EdgeInsets.symmetric(horizontal: 0),
-      padding: const EdgeInsets.fromLTRB(24, 20, 20, 18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        gradient: const RadialGradient(
-          center: Alignment(0.6, -0.8),
-          radius: 1.3,
-          colors: [Color(0xFF5E3A22), Color(0xFF331F14), Color(0xFF2B1810)],
-          stops: [0, 0.5, 1],
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Poin Setia',
-                  style: TextStyle(color: Color(0xFFEBDCC8), fontSize: 14)),
-              GestureDetector(
-                onTap: () => showRewardsSheet(context),
-                child: const Icon(Icons.card_giftcard, color: AppColors.amber),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(UserProfile.instance.pointsText,
-                  style: const TextStyle(
-                      color: AppColors.white,
-                      fontSize: 42,
-                      fontWeight: FontWeight.w800)),
-              SizedBox(width: 8),
-              Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: Text('poin',
-                    style: TextStyle(
-                        color: Color(0xFFF2B552),
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800)),
-              ),
-            ],
-          ),
-          const Text('+52 poin dari pesanan KK-0291 · hari ini',
-              style: TextStyle(color: Color(0xFFEBDCC8), fontSize: 13)),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              GestureDetector(
-                onTap: () => showPointsHistorySheet(context),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                  decoration: BoxDecoration(
-                      color: const Color(0xFF4A3A33),
-                      borderRadius: BorderRadius.circular(22)),
-                  child: const Text('Riwayat poin',
-                      style: TextStyle(
-                          color: AppColors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14)),
+        listenable: UserProfile.instance,
+        builder: (context, _) => Container(
+              margin: const EdgeInsets.symmetric(horizontal: 0),
+              padding: const EdgeInsets.fromLTRB(24, 20, 20, 18),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(28),
+                gradient: const RadialGradient(
+                  center: Alignment(0.6, -0.8),
+                  radius: 1.3,
+                  colors: [
+                    Color(0xFF5E3A22),
+                    Color(0xFF331F14),
+                    Color(0xFF2B1810)
+                  ],
+                  stops: [0, 0.5, 1],
                 ),
               ),
-              const SizedBox(width: 10),
-              GestureDetector(
-                onTap: () => showRewardsSheet(context),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                  decoration: BoxDecoration(
-                      color: AppColors.amber,
-                      borderRadius: BorderRadius.circular(22)),
-                  child: const Text('Tukar hadiah',
-                      style: TextStyle(
-                          color: AppColors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14)),
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Poin Setia',
+                          style: TextStyle(
+                              color: Color(0xFFEBDCC8), fontSize: 14)),
+                      GestureDetector(
+                        onTap: () => showRewardsSheet(context),
+                        child: const Icon(Icons.card_giftcard,
+                            color: AppColors.amber),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(UserProfile.instance.pointsText,
+                          style: const TextStyle(
+                              color: AppColors.white,
+                              fontSize: 42,
+                              fontWeight: FontWeight.w800)),
+                      const SizedBox(width: 8),
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text('poin',
+                            style: TextStyle(
+                                color: Color(0xFFF2B552),
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                  const Text('+52 poin dari pesanan KK-0291 · hari ini',
+                      style: TextStyle(color: Color(0xFFEBDCC8), fontSize: 13)),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () => showPointsHistorySheet(context),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 18, vertical: 10),
+                          decoration: BoxDecoration(
+                              color: const Color(0xFF4A3A33),
+                              borderRadius: BorderRadius.circular(22)),
+                          child: const Text('Riwayat poin',
+                              style: TextStyle(
+                                  color: AppColors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      GestureDetector(
+                        onTap: () => showRewardsSheet(context),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 18, vertical: 10),
+                          decoration: BoxDecoration(
+                              color: AppColors.amber,
+                              borderRadius: BorderRadius.circular(22)),
+                          child: const Text('Tukar hadiah',
+                              style: TextStyle(
+                                  color: AppColors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ],
-          ),
-        ],
-      ),
-    ));
+            ));
   }
 
   /// "Pesan Lagi": isi keranjang dengan menu pesanan lama lalu buka Keranjang.
-  void _reorder(_Order o) {
-    const map = <String, List<(int, int)>>{
-      'KK-0291': [(0, 2), (3, 1)],
-      'KK-0277': [(1, 1)],
-      'KK-0260': [(2, 1)],
-      'KK-0255': [(0, 2), (3, 1)],
-      'KK-0249': [(0, 2), (3, 1)],
-      'KK-0243': [(0, 1)],
-      'KK-0238': [(0, 1)],
-    };
-    final list = (map[o.code] ?? [(0, 1)])
-        .map((e) => (menuItems[e.$1], e.$2))
-        .where((e) => !e.$1.soldOut)
-        .toList();
-    Cart.instance.fill(list);
-    snack(context, 'Menu ${o.code} masuk keranjang');
-    Navigator.pushNamed(context, AppRoutes.cart);
+  Future<void> _reorder(_Order o) async {
+    if (_reordering) return;
+
+    final record = _historyRecords[o];
+    final session = _historySession;
+
+    if (record == null ||
+        !record.hasStructuredItems ||
+        session == null ||
+        o.kuyBareng) {
+      _reorderMessage(
+        'Pesanan ini belum dapat dipesan ulang.',
+      );
+      return;
+    }
+
+    final generation = _historyGeneration;
+
+    setState(() {
+      _reordering = true;
+      _reorderGeneration = generation;
+    });
+
+    try {
+      await _reorderService.reorder(
+        record.items
+            .map<ReorderLine>((item) => (
+                  productId: item.productId,
+                  sku: item.sku,
+                  quantity: item.qty,
+                ))
+            .toList(growable: false),
+        expectedSession: session,
+      );
+
+      if (!mounted || generation != _historyGeneration) return;
+
+      Navigator.pushNamed(context, AppRoutes.cart);
+    } on ReorderBlocked catch (error) {
+      if (!mounted) return;
+
+      final message = switch (error.reason) {
+        ReorderBlockReason.insufficientStock =>
+          'Stok tidak mencukupi untuk pesanan ini.',
+        ReorderBlockReason.productUnavailable =>
+          'Produk dalam pesanan ini sudah tidak tersedia.',
+        ReorderBlockReason.catalogUnavailable =>
+          'Katalog belum tersedia. Silakan coba lagi.',
+        ReorderBlockReason.invalidSession ||
+        ReorderBlockReason.sessionChanged =>
+          'Sesi berubah. Silakan buka kembali riwayat pesanan.',
+        ReorderBlockReason.cartChanged =>
+          'Keranjang berubah. Silakan coba lagi.',
+        ReorderBlockReason.busy => 'Pesanan ulang sedang diproses.',
+        _ => 'Pesanan ini belum dapat dipesan ulang.',
+      };
+
+      _reorderMessage(message);
+    } catch (_) {
+      if (mounted) {
+        _reorderMessage('Pesanan ulang gagal. Silakan coba lagi.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _reordering = false;
+          _reorderGeneration = null;
+        });
+      }
+    }
+  }
+
+  void _reorderMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   Widget _orderCard(_Order o) {
     final cancelled = o.status == 'Dibatalkan';
     final pending = o.status == 'Refund diproses';
+    final canReorder = !_reordering &&
+        !o.kuyBareng &&
+        _historySession != null &&
+        (_historyRecords[o]?.hasStructuredItems ?? false);
     return GestureDetector(
       onTap:
           o.route == null ? null : () => Navigator.pushNamed(context, o.route!),
@@ -379,25 +524,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         fontWeight: FontWeight.w800,
                         color: AppColors.coffeeDark)),
                 GestureDetector(
-                  onTap: () => _reorder(o),
-                  child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  decoration: BoxDecoration(
-                      color: const Color(0xFFFCF0DC),
-                      borderRadius: BorderRadius.circular(14)),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.refresh, size: 17, color: AppColors.amberDark),
-                      SizedBox(width: 6),
-                      Text('Pesan Lagi',
-                          style: TextStyle(
-                              color: AppColors.amberDark,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14.5)),
-                    ],
-                  ),
-                )),
+                    key: ValueKey('history-reorder-${o.code}'),
+                    onTap: canReorder ? () => _reorder(o) : null,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
+                      decoration: BoxDecoration(
+                          color: canReorder
+                              ? const Color(0xFFFCF0DC)
+                              : const Color(0xFFE5E5E5),
+                          borderRadius: BorderRadius.circular(14)),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.refresh,
+                              size: 17, color: AppColors.amberDark),
+                          SizedBox(width: 6),
+                          Text('Pesan Lagi',
+                              style: TextStyle(
+                                  color: AppColors.amberDark,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14.5)),
+                        ],
+                      ),
+                    )),
               ],
             ),
           ],

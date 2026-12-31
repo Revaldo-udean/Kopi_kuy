@@ -3,28 +3,306 @@ import 'package:flutter/material.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/cart.dart';
+import '../../models/cart_catalog.dart';
+import '../../models/catalog_state.dart';
+import '../../services/catalog_service.dart';
+import '../../widgets/catalog_presentation.dart';
 import '../../core/services/api_client.dart';
 import '../../core/services/customer_auth_service.dart';
 import '../../models/gerobak_state.dart';
 import '../../services/order_service.dart';
+import '../../services/checkout_preflight.dart';
 import '../../models/menu_item.dart';
 import '../../widgets/coffee_image.dart';
 import '../../widgets/map_preview.dart';
 import '../../widgets/sheets.dart';
 
 /// Keranjang & Titik Antar: peta pin, alamat, daftar pesanan, ringkasan harga.
-class CartScreen extends StatelessWidget {
+class CartScreen extends StatefulWidget {
+  const CartScreen({
+    super.key,
+    this.catalogState,
+    this.readCheckoutToken,
+    this.loadCheckoutEligibility,
+    this.checkoutApiFactory,
+    this.checkoutClock,
+  });
+
+  final CatalogState? catalogState;
+  final CheckoutTokenReader? readCheckoutToken;
+  final CheckoutEligibilityLoader? loadCheckoutEligibility;
+  final ApiClient Function()? checkoutApiFactory;
+  final DateTime Function()? checkoutClock;
+
+  @override
+  State<CartScreen> createState() => _CartScreenState();
+}
+
+class _CartScreenState extends State<CartScreen> {
   static final ValueNotifier<bool> _submitting = ValueNotifier<bool>(false);
-  const CartScreen({super.key});
+
+  final Map<String, int> _previousPrices = {};
+
+  CatalogState get _catalog => widget.catalogState ?? sharedCatalogState;
+
+  @override
+  void initState() {
+    super.initState();
+    _catalog.addListener(_onCatalogChanged);
+    Cart.instance.addListener(_onCartChanged);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _onCatalogChanged();
+      _catalog.refresh();
+    });
+  }
+
+  void _onCatalogChanged() {
+    if (!mounted) return;
+
+    final changes = reconcileCartCatalog(Cart.instance, _catalog);
+
+    setState(() {
+      for (final entry in changes.entries) {
+        _previousPrices.putIfAbsent(entry.key, () => entry.value);
+      }
+    });
+  }
+
+  void _onCartChanged() {
+    final ids = Cart.instance.items.keys
+        .map((item) => item.productId)
+        .whereType<String>()
+        .toSet();
+
+    _previousPrices.removeWhere((id, _) => !ids.contains(id));
+  }
+
+  @override
+  void dispose() {
+    _catalog.removeListener(_onCatalogChanged);
+    Cart.instance.removeListener(_onCartChanged);
+    super.dispose();
+  }
+
+  bool _canCheckout() =>
+      validateCartCatalog(Cart.instance, _catalog).canCheckout;
+
+  String _readChannel() =>
+      GerobakState.instance.antarKuy ? 'ANTAR_KUY' : 'PICKUP_OR_DIRECT';
+
+  Future<String?> _readCheckoutToken() {
+    final reader = widget.readCheckoutToken;
+
+    return reader == null
+        ? CustomerSessionStorage().readValidToken()
+        : reader();
+  }
+
+  bool get _checkoutRouteActive =>
+      mounted && ModalRoute.of(context)?.isCurrent == true;
+
+  void _checkoutMessage(String message) {
+    if (!_checkoutRouteActive) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  String _blockedMessage(CheckoutBlockReason reason) {
+    switch (reason) {
+      case CheckoutBlockReason.invalidSession:
+      case CheckoutBlockReason.sessionChanged:
+        return 'Sesi customer berubah atau tidak valid. Silakan login kembali.';
+      case CheckoutBlockReason.cartChanged:
+      case CheckoutBlockReason.channelChanged:
+        return 'Pesanan berubah. Periksa kembali sebelum melanjutkan.';
+      case CheckoutBlockReason.catalogUnavailable:
+        return 'Katalog belum dapat diverifikasi. Silakan perbarui stok.';
+      case CheckoutBlockReason.invalidCart:
+        return 'Produk atau jumlah pesanan tidak tersedia.';
+      case CheckoutBlockReason.eligibilityUnavailable:
+        return 'Ketersediaan gerobak belum dapat diverifikasi.';
+      case CheckoutBlockReason.noEligiblePushcart:
+        return 'Belum ada gerobak yang dapat memenuhi seluruh pesanan.';
+      case CheckoutBlockReason.cancelled:
+        return 'Checkout dibatalkan sebelum pesanan dikirim.';
+    }
+  }
+
+  Future<void> _submitCheckout() async {
+    if (_submitting.value || !_checkoutRouteActive || !_canCheckout()) {
+      return;
+    }
+
+    _submitting.value = true;
+
+    final cart = Cart.instance;
+
+    // Capture the prices visible when the customer confirms checkout.
+    // Catalog reconciliation may replace MenuItem metadata during preflight.
+    final confirmedPrices = <String, int>{
+      for (final item in cart.items.keys)
+        if (item.productId != null) item.productId!.toLowerCase(): item.price,
+    };
+
+    ApiClient? api;
+
+    try {
+      final prepared = await CheckoutPreflight(
+        cart: cart,
+        catalog: _catalog,
+        readToken: _readCheckoutToken,
+        loadEligibility: widget.loadCheckoutEligibility ??
+            catalogService.fetchEligiblePushcarts,
+        readChannel: _readChannel,
+        isActive: () => _checkoutRouteActive,
+        clock: widget.checkoutClock,
+      ).prepare();
+
+      if (!_checkoutRouteActive) return;
+
+      final currentToken = await _readCheckoutToken();
+
+      if (!_checkoutRouteActive) return;
+
+      if (currentToken != prepared.token) {
+        throw const CheckoutBlocked(
+          CheckoutBlockReason.sessionChanged,
+        );
+      }
+
+      if (_readChannel() != prepared.channel) {
+        throw const CheckoutBlocked(
+          CheckoutBlockReason.channelChanged,
+        );
+      }
+
+      if (checkoutDemandFingerprint(cart) != prepared.fingerprint) {
+        throw const CheckoutBlocked(
+          CheckoutBlockReason.cartChanged,
+        );
+      }
+
+      if (!_canCheckout()) {
+        throw const CheckoutBlocked(
+          CheckoutBlockReason.invalidCart,
+        );
+      }
+
+      final now = (widget.checkoutClock ?? DateTime.now)().toUtc();
+      final eligibilityAge =
+          now.difference(prepared.eligibility.snapshotAt.toUtc());
+
+      if (eligibilityAge > const Duration(seconds: 60) ||
+          eligibilityAge < const Duration(seconds: -5)) {
+        throw const CheckoutBlocked(
+          CheckoutBlockReason.eligibilityUnavailable,
+        );
+      }
+
+      // Demand identity deliberately excludes prices. A separate comparison
+      // prevents silently submitting an order at newly refreshed prices.
+      final currentPrices = <String, int>{
+        for (final item in cart.items.keys)
+          if (item.productId != null) item.productId!.toLowerCase(): item.price,
+      };
+
+      final pricesChanged = confirmedPrices.length != currentPrices.length ||
+          confirmedPrices.entries.any(
+            (entry) => currentPrices[entry.key] != entry.value,
+          );
+
+      if (pricesChanged) {
+        _checkoutMessage(
+          'Harga produk berubah. Periksa total terbaru sebelum melanjutkan.',
+        );
+        return;
+      }
+
+      // Capture all remaining payload fields synchronously.
+      final pointName = cart.pointName;
+      final pointAddress = cart.pointAddress;
+      final note = cart.note;
+      final couponCode = cart.coupon?.code;
+
+      final idemKey = cart.checkoutKeyFor(
+        channel: prepared.channel,
+        customerSession: prepared.token,
+      );
+
+      final client = widget.checkoutApiFactory?.call() ?? ApiClient();
+      api = client;
+
+      final created = await OrderService(client).createPreparedOrder(
+        prepared: prepared,
+        pointName: pointName,
+        pointAddress: pointAddress,
+        note: note,
+        couponCode: couponCode,
+        idempotencyKey: idemKey,
+      );
+
+      if (!_checkoutRouteActive) return;
+
+      final responseToken = await _readCheckoutToken();
+
+      if (!_checkoutRouteActive) return;
+
+      if (responseToken != prepared.token ||
+          _readChannel() != prepared.channel ||
+          checkoutDemandFingerprint(cart) != prepared.fingerprint) {
+        return;
+      }
+
+      if (created == null || created.id.trim().isEmpty) {
+        _checkoutMessage(
+          'Hasil pesanan belum terkonfirmasi. Periksa riwayat atau coba kembali.',
+        );
+        return;
+      }
+
+      if (!mounted) return;
+
+      // Preserve the existing completion and navigation contract.
+      cart.completeCheckout(idemKey);
+
+      if (prepared.channel == 'ANTAR_KUY') {
+        GerobakState.instance.start();
+        Navigator.pushNamed(context, AppRoutes.pilihGerobak);
+      } else {
+        Navigator.pushNamed(context, AppRoutes.payment);
+      }
+    } on CheckoutBlocked catch (error) {
+      _checkoutMessage(_blockedMessage(error.reason));
+    } catch (_) {
+      // Do not expose raw API errors or session information.
+      // An uncertain request retains its existing idempotency key.
+      _checkoutMessage(
+        'Pesanan belum terkonfirmasi. Periksa riwayat atau coba kembali.',
+      );
+    } finally {
+      api?.close();
+      _submitting.value = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.yellow,
       body: ListenableBuilder(
-        listenable: Cart.instance,
+        listenable: Listenable.merge([
+          Cart.instance,
+          _catalog,
+          _submitting,
+        ]),
         builder: (context, _) {
           final cart = Cart.instance;
+          final validation = validateCartCatalog(cart, _catalog);
+          final checkoutEnabled = validation.canCheckout && !_submitting.value;
           return Column(
             children: [
               _header(context),
@@ -53,7 +331,7 @@ class CartScreen extends StatelessWidget {
                                       fontSize: 20,
                                       fontWeight: FontWeight.w800,
                                       color: AppColors.coffeeDark)),
-                              Text('Bang Dayat · 350 m',
+                              Text('Gerobak belum ditentukan',
                                   style: TextStyle(
                                       fontSize: 13,
                                       color: AppColors.textBrown)),
@@ -67,8 +345,33 @@ class CartScreen extends StatelessWidget {
                                   style:
                                       TextStyle(color: AppColors.coffeeDark)),
                             ),
-                          for (final e in cart.items.entries)
-                            _itemRow(e.key, e.value),
+                          if (!validation.catalogFresh)
+                            CatalogStatusPanel(state: _catalog)
+                          else ...[
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: _submitting.value
+                                    ? null
+                                    : () async {
+                                        await _catalog.refresh();
+                                      },
+                                child: const Text('Perbarui stok'),
+                              ),
+                            ),
+                          ],
+                          for (final line in validation.lines) _itemRow(line),
+                          if (!cart.isEmpty && !validation.canCheckout)
+                            const Padding(
+                              padding: EdgeInsets.only(bottom: 12),
+                              child: Text(
+                                'Periksa kembali produk dan stok sebelum melanjutkan.',
+                                style: TextStyle(
+                                  color: Color(0xFFB3261E),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
                           const SizedBox(height: 4),
                           _summary(cart.total),
                         ],
@@ -81,90 +384,17 @@ class CartScreen extends StatelessWidget {
                 padding: EdgeInsets.fromLTRB(
                     12, 0, 12, MediaQuery.of(context).padding.bottom + 14),
                 child: GestureDetector(
-                  onTap: (cart.isEmpty || _submitting.value)
-                      ? null
-                      : () async {
-                          if (_submitting.value) return;
-                          _submitting.value = true;
-                          final g = GerobakState.instance;
-                          final channel =
-                              g.antarKuy ? 'ANTAR_KUY' : 'PICKUP_OR_DIRECT';
-
-                          String? token;
-                          try {
-                            token =
-                                await CustomerSessionStorage().readValidToken();
-                          } catch (e) {
-                            _submitting.value = false;
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content:
-                                    Text('Gagal membaca sesi customer: $e'),
-                              ),
-                            );
-                            return;
-                          }
-                          if (token == null || token.isEmpty) {
-                            _submitting.value = false;
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                    'Silakan login akun customer terlebih dahulu sebelum membuat pesanan.'),
-                              ),
-                            );
-                            return;
-                          }
-
-                          final idemKey = cart.checkoutKeyFor(
-                            channel: channel,
-                            customerSession: token,
-                          );
-
-                          final api = ApiClient();
-                          try {
-                            final created =
-                                await OrderService(api).createOrderFromCart(
-                              cart: cart,
-                              channel: channel,
-                              idempotencyKey: idemKey,
-                            );
-                            if (!context.mounted) return;
-                            if (created == null || created.id.isEmpty) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                    content: Text(
-                                        'Gagal membuat pesanan. Silakan coba lagi.')),
-                              );
-                              return;
-                            }
-                            cart.completeCheckout(idemKey);
-                            if (g.antarKuy) {
-                              g.start();
-                              Navigator.pushNamed(
-                                  context, AppRoutes.pilihGerobak);
-                            } else {
-                              Navigator.pushNamed(context, AppRoutes.payment);
-                            }
-                          } catch (e) {
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                  content: Text('Gagal membuat pesanan: $e')),
-                            );
-                          } finally {
-                            api.close();
-                            _submitting.value = false;
-                          }
-                        },
+                  onTap: checkoutEnabled ? _submitCheckout : null,
                   child: Container(
                     height: 58,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(22),
-                      gradient: const LinearGradient(
-                          colors: [Color(0xFFDB8E3C), Color(0xFFB8651B)]),
+                      gradient: LinearGradient(
+                        colors: checkoutEnabled
+                            ? const [Color(0xFFDB8E3C), Color(0xFFB8651B)]
+                            : const [Color(0xFFB8ADA1), Color(0xFF94897E)],
+                      ),
                       boxShadow: const [
                         BoxShadow(
                             color: Color(0x40B8651B),
@@ -172,16 +402,23 @@ class CartScreen extends StatelessWidget {
                             offset: Offset(0, 6))
                       ],
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text('Lanjut Bayar',
-                            style: TextStyle(
-                                color: AppColors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800)),
-                        SizedBox(width: 8),
-                        Icon(Icons.chevron_right, color: AppColors.white),
+                        Text(
+                          _submitting.value
+                              ? 'Memproses...'
+                              : checkoutEnabled
+                                  ? 'Lanjut Bayar'
+                                  : 'Pesanan belum siap',
+                          style: const TextStyle(
+                            color: AppColors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.chevron_right, color: AppColors.white),
                       ],
                     ),
                   ),
@@ -230,7 +467,7 @@ class CartScreen extends StatelessWidget {
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
                       color: AppColors.coffeeDark)),
-              Text('Riders 503',
+              Text('Verifikasi ketersediaan saat checkout',
                   style: TextStyle(fontSize: 13, color: AppColors.textBrown)),
             ],
           ),
@@ -273,7 +510,9 @@ class CartScreen extends StatelessWidget {
                 ),
               ),
               GestureDetector(
-                onTap: () => showDeliveryPointSheet(context),
+                onTap: _submitting.value
+                    ? null
+                    : () => showDeliveryPointSheet(context),
                 child: const Padding(
                   padding: EdgeInsets.all(4),
                   child: Text('Ubah',
@@ -312,7 +551,16 @@ class CartScreen extends StatelessWidget {
     );
   }
 
-  Widget _itemRow(MenuItem m, int qty) {
+  Widget _itemRow(CartCatalogLine line) {
+    final m = line.item;
+    final qty = line.quantity;
+    final product = line.product;
+    final oldPrice = _previousPrices[m.productId];
+
+    final stockLabel = product == null
+        ? 'Stok belum terverifikasi'
+        : 'Sisa ${product.availableQuantity}';
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Row(
@@ -332,13 +580,35 @@ class CartScreen extends StatelessWidget {
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                         color: AppColors.coffeeDark)),
-                Text('${rupiah(m.price)} · Sisa ${m.stock}',
+                Text('${rupiah(m.price)} · $stockLabel',
                     style: const TextStyle(
                         fontSize: 13, color: AppColors.textBrown)),
+                if (oldPrice != null && oldPrice != m.price)
+                  Text(
+                    'Harga berubah: ${rupiah(oldPrice)} → ${rupiah(m.price)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.coffeeDark,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                if (line.message != null)
+                  Text(
+                    line.message!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFFB3261E),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
               ],
             ),
           ),
-          _qtyButton(Icons.remove, () => Cart.instance.remove(m), dark: false),
+          _qtyButton(
+            Icons.remove,
+            _submitting.value ? null : () => Cart.instance.remove(m),
+            dark: false,
+          ),
           SizedBox(
             width: 34,
             child: Text('$qty',
@@ -348,20 +618,33 @@ class CartScreen extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                     color: AppColors.coffeeDark)),
           ),
-          _qtyButton(Icons.add, () => Cart.instance.add(m), dark: true),
+          _qtyButton(
+            Icons.add,
+            line.canIncrease && !_submitting.value
+                ? () {
+                    if (_submitting.value) return;
+                    addCurrentCatalogProduct(_catalog, m);
+                  }
+                : null,
+            dark: true,
+          ),
         ],
       ),
     );
   }
 
-  Widget _qtyButton(IconData icon, VoidCallback onTap, {required bool dark}) {
+  Widget _qtyButton(IconData icon, VoidCallback? onTap, {required bool dark}) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
         width: 32,
         height: 32,
         decoration: BoxDecoration(
-          color: dark ? AppColors.coffeeDark : const Color(0xFFF3E4CC),
+          color: onTap == null
+              ? const Color(0xFFD6CFC5)
+              : dark
+                  ? AppColors.coffeeDark
+                  : const Color(0xFFF3E4CC),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Icon(icon,

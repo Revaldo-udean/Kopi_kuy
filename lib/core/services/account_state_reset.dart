@@ -1,3 +1,4 @@
+import '../../services/catalog_service.dart';
 import '../../models/cart.dart';
 import '../../models/gerobak_state.dart';
 import '../../models/nav_state.dart';
@@ -16,6 +17,7 @@ class AccountStateReset {
   AccountStateReset._();
 
   static void run() {
+    sharedCatalogState.invalidateSession();
     Cart.instance.resetAccountState();
     UserProfile.instance.resetAccountState();
     GerobakState.instance.resetAccountState();

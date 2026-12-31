@@ -10,20 +10,27 @@ class MenuItem {
     required this.colors,
     this.image,
     this.sku,
+    this.productId,
   });
 
   final String name;
   final String category; // 'Kopi' atau 'Non-kopi'
   final int price;
   final int stock; // 0 = habis
-  final List<Color> colors; // warna gradasi (cadangan kalau gambar gagal dimuat)
+  final List<Color>
+      colors; // warna gradasi (cadangan kalau gambar gagal dimuat)
   final String? image; // foto menu (assets/images/menu_*.jpg)
   final String? sku;
+  final String? productId;
 
   bool get soldOut => stock == 0;
   bool get almostOut => stock > 0 && stock <= 3;
 
   String get effectiveSku {
+    if (productId != null && sku != null) {
+      return sku!;
+    }
+
     final explicit = sku?.trim();
     if (explicit != null && explicit.isNotEmpty) {
       return explicit.toUpperCase();
@@ -38,11 +45,13 @@ class MenuItem {
 final Map<String, int> _catalogPriceOverrides = <String, int>{};
 final Map<String, String> _catalogCategoryOverrides = <String, String>{};
 
-int effectiveMenuPrice(MenuItem item) =>
-    _catalogPriceOverrides[item.effectiveSku] ?? item.price;
+int effectiveMenuPrice(MenuItem item) => item.productId != null
+    ? item.price
+    : (_catalogPriceOverrides[item.effectiveSku] ?? item.price);
 
-String effectiveMenuCategory(MenuItem item) =>
-    _catalogCategoryOverrides[item.effectiveSku] ?? item.category;
+String effectiveMenuCategory(MenuItem item) => item.productId != null
+    ? item.category
+    : (_catalogCategoryOverrides[item.effectiveSku] ?? item.category);
 
 void applyBackendMenuCatalog(List<Map<String, dynamic>> remoteItems) {
   for (final row in remoteItems) {
@@ -73,7 +82,6 @@ void applyBackendMenuCatalog(List<Map<String, dynamic>> remoteItems) {
     }
   }
 }
-
 
 const menuItems = <MenuItem>[
   MenuItem(

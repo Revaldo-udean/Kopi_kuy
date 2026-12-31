@@ -3,13 +3,18 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/routes/app_routes.dart';
 import '../../models/cart.dart';
+import '../../models/catalog_state.dart';
+import '../../services/catalog_service.dart';
+import '../../widgets/catalog_presentation.dart';
 import '../../models/menu_item.dart';
 import '../../widgets/coffee_image.dart';
 import '../../widgets/pill_chip.dart';
 
 /// Menu Gerobak Kuy Bareng!: filter Semua / Kopi / Non-kopi + grid menu.
 class MenuGerobakScreen extends StatefulWidget {
-  const MenuGerobakScreen({super.key});
+  const MenuGerobakScreen({super.key, this.catalogState});
+
+  final CatalogState? catalogState;
 
   @override
   State<MenuGerobakScreen> createState() => _MenuGerobakScreenState();
@@ -20,11 +25,38 @@ class _MenuGerobakScreenState extends State<MenuGerobakScreen> {
   String _query = '';
   bool _searching = false;
 
+  CatalogState get _catalog => widget.catalogState ?? sharedCatalogState;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _catalog.refresh();
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final items = menuItems
+    return ListenableBuilder(
+      listenable: _catalog,
+      builder: (context, _) => _buildCatalog(context),
+    );
+  }
+
+  Widget _buildCatalog(BuildContext context) {
+    final products = catalogMenuItems(_catalog);
+    final categories = <String>{
+      'Semua',
+      ...products.map((item) => item.category),
+    }.toList();
+
+    final activeFilter = categories.contains(_filter) ? _filter : 'Semua';
+
+    final items = products
         .where((m) =>
-            (_filter == 'Semua' || m.category == _filter) &&
+            (activeFilter == 'Semua' || m.category == activeFilter) &&
             m.name.toLowerCase().contains(_query.toLowerCase()))
         .toList();
     return Scaffold(
@@ -34,59 +66,87 @@ class _MenuGerobakScreenState extends State<MenuGerobakScreen> {
           children: [
             _appBar(context),
             Expanded(
-              child: CustomScrollView(
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              for (final f in [
-                                'Semua',
-                                'Kopi',
-                                'Non-kopi'
-                              ]) ...[
-                                _filterChip(f),
-                                const SizedBox(width: 10),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          const Row(
-                            children: [
-                              Icon(Icons.refresh,
-                                  size: 18, color: AppColors.green),
-                              SizedBox(width: 8),
-                              Text('Stok diperbarui otomatis',
-                                  style: TextStyle(
-                                      color: AppColors.green,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14)),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                        ],
+              child: RefreshIndicator(
+                onRefresh: () async {
+                  await _catalog.refresh();
+                },
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  for (final f in categories) ...[
+                                    _filterChip(f, activeFilter),
+                                    const SizedBox(width: 10),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            if (catalogReady(_catalog))
+                              const Row(
+                                children: [
+                                  Icon(Icons.refresh,
+                                      size: 18, color: AppColors.green),
+                                  SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Tarik ke bawah untuk perbarui stok',
+                                      style: TextStyle(
+                                        color: AppColors.green,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            const SizedBox(height: 14),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
-                    sliver: SliverGrid.builder(
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        mainAxisSpacing: 14,
-                        crossAxisSpacing: 14,
-                        childAspectRatio: 0.56,
+                    if (!catalogReady(_catalog))
+                      SliverToBoxAdapter(
+                        child: CatalogStatusPanel(state: _catalog),
+                      )
+                    else if (items.isEmpty)
+                      const SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(
+                            child: Text('Tidak ada menu yang cocok'),
+                          ),
+                        ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+                        sliver: SliverGrid.builder(
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 14,
+                            crossAxisSpacing: 14,
+                            childAspectRatio: 0.56,
+                          ),
+                          itemCount: items.length,
+                          itemBuilder: (_, i) => _MenuCard(
+                            item: items[i],
+                            catalog: _catalog,
+                          ),
+                        ),
                       ),
-                      itemCount: items.length,
-                      itemBuilder: (_, i) => _MenuCard(item: items[i]),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -198,8 +258,8 @@ class _MenuGerobakScreenState extends State<MenuGerobakScreen> {
                       hintText: 'Cari menu...',
                       filled: true,
                       fillColor: AppColors.white,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
                       border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                           borderSide: BorderSide.none),
@@ -213,7 +273,7 @@ class _MenuGerobakScreenState extends State<MenuGerobakScreen> {
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
                               color: AppColors.coffeeDark)),
-                      Text('Riders 503 · Stok Langsung',
+                      Text('Katalog produk',
                           style: TextStyle(
                               fontSize: 12.5, color: AppColors.textBrown)),
                     ],
@@ -250,8 +310,8 @@ class _MenuGerobakScreenState extends State<MenuGerobakScreen> {
     );
   }
 
-  Widget _filterChip(String label) {
-    final selected = _filter == label;
+  Widget _filterChip(String label, String activeFilter) {
+    final selected = activeFilter == label;
     return GestureDetector(
       onTap: () => setState(() => _filter = label),
       child: Container(
@@ -272,8 +332,13 @@ class _MenuGerobakScreenState extends State<MenuGerobakScreen> {
 }
 
 class _MenuCard extends StatelessWidget {
-  const _MenuCard({required this.item});
+  const _MenuCard({
+    required this.item,
+    required this.catalog,
+  });
+
   final MenuItem item;
+  final CatalogState catalog;
 
   @override
   Widget build(BuildContext context) {
@@ -316,7 +381,7 @@ class _MenuCard extends StatelessWidget {
                                   color: Color(0xFFC9A63A),
                                   background: Color(0x66FFFFFF))
                               : item.almostOut
-                                  ? PillChip.red('Hampir habis')
+                                  ? PillChip.red('Sisa ${item.stock}')
                                   : PillChip.green('Sisa ${item.stock}'),
                         ),
                       ),
@@ -349,7 +414,20 @@ class _MenuCard extends StatelessWidget {
                             ? const Color(0xFF9C7C2A)
                             : AppColors.coffeeDark)),
                 GestureDetector(
-                  onTap: out ? null : () => Cart.instance.add(item),
+                  onTap: out
+                      ? null
+                      : () {
+                          final added = addCurrentCatalogProduct(catalog, item);
+                          if (!added) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Stok tidak mencukupi atau katalog perlu diperbarui',
+                                ),
+                              ),
+                            );
+                          }
+                        },
                   child: Container(
                     width: 34,
                     height: 34,
